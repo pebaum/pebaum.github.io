@@ -11,12 +11,29 @@
       #start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,0.86); cursor: pointer; z-index: 10; }
       #start.gone { display: none; }
       #start span { border: 1px solid #fff; padding: 18px 34px; line-height: 1.6; text-align: center; max-width: 80vw; }
+      button { font: inherit; letter-spacing: inherit; text-transform: inherit; background: none; border: 0; color: #fff; cursor: pointer; padding: 0; }
+      button:focus { outline: none; }
+      #tourButton { position: fixed; top: 10px; right: 14px; z-index: 15; color: rgba(255,255,255,0.6); border-bottom: 1px solid rgba(255,255,255,0.35); padding-bottom: 2px; }
+      #tourButton:hover { color: #fff; border-bottom-color: #fff; }
+      #tour { position: fixed; inset: 0; z-index: 20; display: none; }
+      #tour.open { display: block; }
+      #tour.dim { background: rgba(0,0,0,0.78); }
+      .tour-light { position: fixed; border: 1px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,0.78); pointer-events: none; transition: all 0.25s ease; }
+      .tour-card { box-sizing: border-box; position: fixed; background: #000; border: 1px solid #fff; padding: 18px 20px 14px; text-transform: none; letter-spacing: 0.02em; transition: left 0.25s ease, top 0.25s ease; }
+      .tour-count { color: rgba(255,255,255,0.5); font-size: 10px; letter-spacing: 0.3em; margin-bottom: 10px; }
+      .tour-title { font-size: 13px; font-weight: 600; letter-spacing: 0.3em; text-transform: uppercase; margin-bottom: 10px; }
+      .tour-text { font-size: 13px; line-height: 1.55; color: rgba(255,255,255,0.85); }
+      .tour-buttons { display: flex; gap: 18px; margin-top: 16px; align-items: center; letter-spacing: 0.3em; text-transform: uppercase; font-size: 11px; }
+      .tour-buttons span { flex: 1; }
+      .tour-skip, .tour-back { color: rgba(255,255,255,0.55); }
+      .tour-next { border-bottom: 1px solid #fff; padding-bottom: 2px; }
     </style>
-    <script type="module" crossorigin src="./assets/index-C2SrB_PU.js"></script>
+    <script type="module" crossorigin src="./assets/index-CU0v6gBl.js"></script>
     <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-B5Qt9EMX.js">
   </head>
   <body>
     <iframe id="face" title="HISS"></iframe>
+    <button id="tourButton" title="What HISS is and how to use it">TOUR</button>
     <div id="start"><span id="startText">CLICK TO START HISS</span></div>
   </body>
 </html>
