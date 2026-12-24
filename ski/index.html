@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ski Stevens Pass</title>
+<meta name="claude:search" content="A first-person ski game in the browser. Ski the real mountains of Stevens Pass, Washington, with nothing man-made on them: 71 named runs or anywhere you like, seven kinds of weather, any hour, any snow depth, six film looks. Snowy, painterly 3D, WebGL.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<link rel="stylesheet" href="style.css"></head>
+<body class="menu">
+<canvas id="view" tabindex="-1" aria-label="The mountain, seen through your eyes"></canvas>
+<div id="hud" aria-hidden="true"><p><b id="spd">0</b> <span id="spu"></span></p><p id="alt"></p></div>
+<div id="title" aria-hidden="true"><p id="tName"></p><p id="tNote"></p></div>
+<p id="tip" role="status"></p><button id="lift" type="button" hidden></button><img id="shot" alt="Your picture" hidden><button id="pbtn" type="button">Menu</button>
+<div id="labels" aria-hidden="true"></div>
+<div id="mapcard" hidden aria-live="polite"><p><b class="t"></b> <span class="lv"></span></p><p class="f"></p><p class="n"></p><p class="a"></p></div>
+<main id="menu">
+ <div id="mapgap" aria-hidden="true"></div>
+ <section id="pick" aria-label="Where to ski">
+  <header><h1 id="name">Stevens Pass</h1><p id="stat"></p></header>
+  <div id="eras" hidden><div id="era" class="seg" role="radiogroup" aria-label="When"></div><p id="eraNote" class="note"></p></div>
+  <div id="starts" hidden><button id="night" type="button"><b>Night skiing</b><span id="nightNote"></span></button></div>
+  <div id="mapbox"><canvas id="map" width="720" height="560" role="img" aria-label="Map of the mountain. Click a run, or any slope, to start there."></canvas><p id="mapsay"></p></div>
+  <div id="list" role="radiogroup" aria-label="Runs"></div>
+  <div class="foot"><div id="mode" class="seg" role="radiogroup" aria-label="How to ski"></div><p id="modeNote"></p><div class="act"><button id="go" type="button">Ski</button><button id="back" type="button" class="plain" hidden>Carry on</button></div></div>
+ </section>
+ <div id="maphint" aria-hidden="true"><p class="big"></p><p class="small"></p></div>
+ <div id="mapctl" role="group" aria-label="Move the map"><button type="button" data-m="in" aria-label="Come closer">+</button><button type="button" data-m="out" aria-label="Go farther">&minus;</button><button type="button" data-m="left" aria-label="Turn left">&#8634;</button><button type="button" data-m="right" aria-label="Turn right">&#8635;</button><button type="button" data-m="home" class="wide">Whole mountain</button></div>
+ <section id="day" aria-label="The day">
+  <div class="cell"><button type="button" class="open" aria-expanded="false" aria-controls="trSky"><span>Weather</span><b id="vSky"></b></button><div class="tray" id="trSky" hidden><div id="sky" class="chips" role="radiogroup" aria-label="Weather"></div><p id="skyNote" class="note"></p></div></div>
+  <div class="cell"><h2><label for="hour">Time of day</label> <output id="hourText"></output></h2><input id="hour" type="range" min="0" max="23.75" step="0.25"><label class="chk"><input id="auto" type="checkbox"> Best light for each run</label></div>
+  <div class="cell"><h2><label for="snow">Snow depth</label> <output id="snowText"></output></h2><input id="snow" type="range" min="0" max="1" step="0.05"><p id="snowNote" class="note"></p></div>
+  <div class="cell" id="peopleCell" hidden><button type="button" class="open" aria-expanded="false" aria-controls="trPeople"><span>People</span><b id="vPeople"></b></button><div class="tray" id="trPeople" hidden><div id="people" class="chips" role="radiogroup" aria-label="People"></div><p id="peopleNote" class="note"></p></div></div>
+  <div class="cell"><button type="button" class="open" aria-expanded="false" aria-controls="trFilm"><span>Film</span><b id="vFilm"></b></button><div class="tray" id="trFilm" hidden><div id="film" class="chips looks" role="radiogroup" aria-label="Film"></div><p id="filmNote" class="note"></p></div></div>
+ </section>
+ <button id="gear" type="button" class="plain" aria-expanded="false" aria-controls="set">Keys and settings</button>
+ <section id="set" aria-label="Keys and settings" hidden>
+  <div><h2>Keys</h2><dl><dt>← →</dt><dd>Turn</dd><dt>↑</dt><dd>Push off, then tuck</dd><dt>↓</dt><dd>Slow down, stop</dd><dt>Space</dt><dd>Hold and let go to jump</dd><dt>Mouse</dt><dd>Look around</dd><dt>V</dt><dd>See yourself</dd><dt>R</dt><dd>Back to the top</dd><dt>E</dt><dd>Ride a lift up, or skip to the top</dd><dt>F</dt><dd>Next film</dd><dt>T</dt><dd>Next weather</dd><dt>[ ]</dt><dd>Earlier, later</dd><dt>C</dt><dd>Stop and take a picture</dd><dt>H</dt><dd>Hide the numbers</dd><dt>M, Esc</dt><dd>The map, to start somewhere else</dd></dl><p class="note">W A S D and a game controller work too.</p>
+   <h2 class="mapkeys">On the map</h2><dl class="mapkeys"><dt>Drag</dt><dd>Turn it</dd><dt>Wheel</dt><dd>Closer, farther</dd><dt>Right drag</dt><dd>Slide it</dd><dt>Arrows</dt><dd>Move over the hill</dd><dt>Q E</dt><dd>Turn it</dd><dt>+ &minus;</dt><dd>Closer, farther</dd><dt>Page Up, Down</dt><dd>Tilt it</dd><dt>Enter</dt><dd>Start here</dd></dl></div>
+  <div><h2>How much help</h2><div id="help" class="chips" role="radiogroup" aria-label="How much help"></div><p id="helpNote" class="note"></p>
+   <h2>Skis</h2><div id="skis" class="chips" role="radiogroup" aria-label="Skis"></div><p id="skisNote" class="note"></p>
+   <h2>Steer with</h2><div id="hand" class="chips" role="radiogroup" aria-label="Steer with"></div>
+   <h2>Picture</h2><div id="q" class="chips" role="radiogroup" aria-label="Picture quality"></div>
+   <h2>Units</h2><div id="units" class="chips" role="radiogroup" aria-label="Units"></div></div>
+  <div><label class="sl"><span>Sound</span><input id="vol" type="range" min="0" max="1" step="0.05"></label><label class="sl"><span>Head tilt in turns</span><input id="calm" type="range" min="0" max="1" step="0.05"></label><label class="chk"><input id="numbers" type="checkbox"> Show speed and height</label><label class="chk"><input id="fast" type="checkbox"> Let the sun move, an hour a minute</label><label class="chk"><input id="buzz" type="checkbox"> Feel the snow in a game controller</label><div id="credit"></div></div>
+ </section>
+</main>
+<p id="toast" role="status" hidden></p><p id="skip" hidden></p>
+<div id="load"><div><h1>Stevens Pass</h1><p id="say" role="status">Fetching the mountain</p><p id="sub"></p><div id="track"><i id="bar"></i></div></div></div>
+<noscript>This needs JavaScript.</noscript>
+<script type="importmap">{"imports":{"three":"./lib/three/build/three.webgpu.js","three/webgpu":"./lib/three/build/three.webgpu.js","three/tsl":"./lib/three/build/three.tsl.js","three/addons/":"./lib/three/examples/jsm/"}}</script>
+<script type="module" src="js/main.js"></script></body></html>

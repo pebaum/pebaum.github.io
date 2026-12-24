@@ -1,0 +1,6 @@
+{
+ "name":"stevens","epsg":32610,"centre":[643100,5288700],"size":2048,"cell":3,
+ "projects":["WA_KingCounty_2021_B21","WA_EasternCascades_2019_B19","WA_CentralWildfire_D22"],
+ "canopy":"021230031","overture":"2026-12-16.0",
+ "far_lat":[46,47,48,49],"far_lon":[-124,-123,-122,-121,-120,-119]
+}

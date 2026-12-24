@@ -1,0 +1,9 @@
+{"title":"Stevens Pass","height":1786,"country":"Washington","lat":47.735,"lon":-121.09,"utc":-8,"day":80,
+"kind":"forest","treeline":1650,"seaAt":1420,"valley":1100,
+"tops":[["Cowboy Mountain",-804,421],["Big Chief Mountain",1805,-1206]],
+"first":"Skyline",
+"favourites":["Skyline","Double Diamond","Rock Garden","Pegasus","Aquarius","Big Chief Bowl"],
+"firstEra":"1980",
+"eras":[{"id":"1980","name":"Around 1980","note":"Lifts, lodges, the highway and the lots around 1980, pieced together from old maps, records and memories"}],
+"levels":{"novice":"Easy","easy":"Easy","intermediate":"Medium","advanced":"Hard","expert":"Very hard","freeride":"Very hard"},
+"credit":["Ground: USGS 3D Elevation Program laser scans, public domain. The highway, parking and buildings have been taken out.","Trees: placed from the Meta and World Resources Institute global canopy height map, CC BY 4.0.","Run names and lines: © OpenStreetMap contributors, through Overture Maps, ODbL.","Distant mountains: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved."]}
