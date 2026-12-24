@@ -2,7 +2,7 @@
 // With the new picture the menu is the mountain itself, seen from the air (js/mapview.js, drawn by js/draw/map3d.js):
 // point anywhere, press, and the view flies down into the skier's eyes. The old picture (?old) keeps the flat painted map (js/map.js).
 import {loadPlace} from './place.js';import {Game} from './game.js';import {SKIES,sunAt} from './look.js';import {FILMS} from './film.js';import {QUALITY} from './render.js';import {Sound} from './sound.js';import {RunMap} from './map.js';import {liftKey,liftHint} from './ride.js';
-import {loadEra,switchEra} from './era.js';import {MapView,dropIn} from './mapview.js';import {nudge,nearRun,stand,INSIDE} from './pick.js';import {STYLE,SKIS} from './ski.js';import {Snow} from './snow.js';
+import {loadEra,switchEra} from './era.js';import {MapView,dropIn} from './mapview.js';import {nudge,nearRun,stand,INSIDE} from './pick.js';import {STYLE,SKIS} from './ski.js';
 const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)],cl=(x,a,b)=>Math.max(a,Math.min(b,x));
 const store=(()=>{const k='ski-settings-2';let s={};try{s=JSON.parse(localStorage.getItem(k))||{};}catch{}return{get:(n,d)=>s[n]??d,set:(n,v)=>{s[n]=v;try{localStorage.setItem(k,JSON.stringify(s));}catch{}}};})();
 const D={mode:'free',help:'easy',sky:'blue',film:'clean',hour:16,auto:true,snow:.65,run:'',units:/^en-US/.test(navigator.language||'')?'us':'metric',q:'auto',hand:'keys',calm:.6,numbers:true,vol:.8,fast:false,skis:'shaped',buzz:true,era:null,people:'busy'},S={spot:null,spotRun:-1,spotYaw:null};for(const k in D)S[k]=store.get(k,D[k]);const put=(k,v)=>{S[k]=v;store.set(k,v);};
@@ -17,7 +17,7 @@ async function get(p){const r=await fetch(p);if(!r.ok)throw new Error('missing '
 (async()=>{try{
   // the new picture: three.js with WebGPU, or WebGL 2 where the browser lacks it (?webgl forces that). With ?old, the old picture
   let gl=null,make=null;
-  if(!ASK.has('old')){const m=await import('./draw/stage.js');make=await m.start(canvas,{webgl:ASK.has('webgl'),test:ASK.has('test')||ASK.has('bench')});if(!make)return fail('This browser can\u2019t draw the mountain','It needs WebGPU or WebGL 2. Try the latest Chrome, Edge or Firefox with hardware acceleration switched on.');}
+  if(!ASK.has('old')){const m=await import('./draw/stage.js');make=await m.start(canvas,{webgl:ASK.has('webgl'),webgpu:ASK.has('webgpu'),test:ASK.has('test')||ASK.has('bench')});if(!make)return fail('This browser can\u2019t draw the mountain','It needs WebGPU or WebGL 2. Try the latest Chrome, Edge or Firefox with hardware acceleration switched on.');}
   else{gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});if(!gl)return fail('This browser can\u2019t draw the mountain','It needs WebGL 2. Try the latest Chrome, Edge or Firefox with hardware acceleration switched on.');
     if(!gl.getExtension('EXT_color_buffer_float'))return fail('This graphics card can\u2019t draw the mountain','It needs floating point pictures, which this one doesn\u2019t offer.');
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();state='lost';fail('The graphics card stopped','Reload the page to start again. A lower picture setting may help.');});}
@@ -27,7 +27,7 @@ async function get(p){const r=await fetch(p);if(!r.ok)throw new Error('missing '
   else{const P=Object.values(G.R.P).concat(G.body.P,G.body.D,G.tracks.P,G.spray.P,G.flakes.P);for(let i=0;i<900&&!P.every(p=>G.R.gx.ready(p));i++){bar.style.width=88+Math.min(8,i/40)+'%';await wait();}G.load();performance.mark('ski:compiled');}
   // the era the menu opens in: the one chosen last time if the place has it, else the place's own choice (firstEra in place.json). The old picture opens without one
   const eras=place.place.eras||[],has=id=>eras.some(e=>e.id===id);let era=ASK.has('old')?'':[S.era,place.place.firstEra].find(has)||'';put('era',era);
-  if(era){say.textContent=`Building it as it stood ${eras.find(e=>e.id===era).name.toLowerCase()}`;await wait();await switchEra(G,era,get);G.snow=G.s.snow=new Snow(place);}
+  if(era){say.textContent=`Building it as it stood ${eras.find(e=>e.id===era).name.toLowerCase()}`;await wait();await switchEra(G,era,get);}
   for(const e of eras)loadEra(place,e.id,get).then(E=>{(place.loaded??={})[e.id]??=E;starts();}).catch(()=>{});
   bar.style.width='100%';G.look.set(S.sky,true);G.look.hour=S.hour;sel=firstRun();
   if(G.R.isThree){V=new MapView(G,{fmt,help:()=>STYLE[S.help],labels:$('#labels'),card:$('#mapcard'),onRun:i=>{S.spot=null;choose(i);},onLift:l=>atLift(l),busy:()=>busy});G.R.map=V;document.body.classList.add('map3d');}
@@ -100,7 +100,7 @@ let crowdSent=null,crowdTo=null;function crowd(){const on=!!V&&!!G.place.era&&!!
 // ---------- eras and ready-made starts
 let switching=false;
 async function setEra(id){if(switching)return;switching=true;const P=G.place,name=sel>=0?P.runs[sel]?.name:null,e=(P.place.eras||[]).find(e=>e.id===id);toast(e?`Building it as it stood ${e.name.toLowerCase()}`:'Taking away everything built');await wait();await wait();
-  try{await switchEra(G,id||null,get);if(G.snow)G.snow=G.s.snow=new Snow(P);}catch(x){console.error(x);}
+  try{await switchEra(G,id||null,get);}catch(x){console.error(x);}
   const n=P.runs.map(r=>r.name);let i=name?n.indexOf(name):-1;if(i<0)i=Math.max(0,n.indexOf(P.era?.first||P.place.first));S.spot=null;S.spotRun=-1;S.lift=null;kept=null;$('#back').hidden=true;
   if(M)M=new RunMap($('#map'),P);runs();if(V){V.reset();V.you=null;}choose(i,true);if(V)V.home();toast('');switching=false;starts();crowd();}
 // night skiing: the first era with lights on its runs, on the first lit run, an hour or so after the sun has gone

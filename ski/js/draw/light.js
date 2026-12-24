@@ -69,9 +69,9 @@ export class Light{
     // haze is brighter toward the sun: the palette's own pale blues, so each ridge is a step lighter and bluer
     this.hazeC=Fn(([d])=>{const s=max(dot(d,L.sunD),0).toVar();return mix(L.fa,L.fs,s.mul(.25).add(pow(s,7).mul(.75)));});
     // the shadows of loose clouds, drifting over the hill with the wind. The clouds lie in a layer about 1.5 km up; each spot looks up toward the sun to find its cloud
-    this.cloudShade=Fn(([p])=>{const q=p.add(L.sunD.xz.div(max(L.sunD.y,.12)).mul(1500)).sub(S.drift.mul(vec2(1,.35)).mul(1.0)).toVar();
+    this.cloudShade=Fn(([p])=>{const o=float(1).toVar();If(L.puffs.mul(L.lit1).greaterThan(0),()=>{const q=p.add(L.sunD.xz.div(max(L.sunD.y,.12)).mul(1500)).sub(S.drift.mul(vec2(1,.35)).mul(1.0)).toVar();
       const a=S.noise.sample(q.div(2300)).level(0).r,b=S.noise.sample(vec2(q.x.mul(.8).sub(q.y.mul(.6)),q.x.mul(.6).add(q.y.mul(.8))).div(870).add(.37)).level(0).g,n=a.mul(.68).add(b.mul(.32));
-      const th=mix(.78,.40,L.puffs);return float(1).sub(ss(th,th.add(.16),n).mul(L.puffs.mul(.78)).mul(L.lit1));});
+      const th=mix(.78,.40,L.puffs);o.subAssign(ss(th,th.add(.16),n).mul(L.puffs.mul(.78)).mul(L.lit1));});return o;});
     this.seaTop=Fn(([p,l])=>{const q=p.add(S.drift.mul(.6)).toVar(),a=S.noise.sample(q.div(5200)).level(0).r,b=S.noise.sample(q.yx.div(1500).add(.3)).level(max(0,l.sub(1.8))).r,c=S.noise.sample(q.div(520).add(.1)).level(l).g;
       return L.sea.x.add(a.sub(.5).mul(190)).add(b.sub(.5).mul(130)).add(c.sub(.5).mul(52));});
     // haze between the eye and what it sees, then the sea of cloud lying in the valleys
@@ -90,9 +90,12 @@ export class Light{
     this.airFn=air(false);this.airSky=air(true);
     // how much sun reaches a spot at ground position p: the baked reach, and inside the shadow box the shadows of near things.
     // k: 0 for something at the forest floor (the forest's shade counts), 1 for something as tall as the trees
-    this.reachNear=Fn(([p,k])=>{const u=muv(p,S.map).toVar(),b=L.reachT.sample(u).level(0).rg.toVar(),r=positionWorld.sub(L.box);
-      const w=ss(.40,.49,max(abs(dot(r,L.bx)),abs(dot(r,L.by))).div(L.bs).mul(.5)).oneMinus().mul(ss(560,480,abs(dot(r,L.sunD)))).toVar();const r2=positionWorld.sub(L.box2),w2=ss(.38,.48,max(abs(dot(r2,L.bx)),abs(dot(r2,L.by))).div(L.bs2).mul(.5)).oneMinus().mul(ss(75,60,abs(dot(r2,L.sunD))));
-      return mix(1,mix(mix(b.y,b.x,k),b.x.mul(mix(L.near,L.near2,w2)),w),rim(p,S.map,250).mul(L.lit1)).mul(L.cloudShade(p));});
+    // (each shadow map is read only where it counts: the close one inside its small box, the wide one round it, neither where no sun arrives anyway)
+    this.reachNear=Fn(([p,k])=>{const u=muv(p,S.map).toVar(),b=L.reachT.sample(u).level(0).rg.toVar(),lit=rim(p,S.map,250).mul(L.lit1).toVar(),o=mix(b.y,b.x,k).toVar();
+      If(lit.greaterThan(0).and(b.x.greaterThan(0)),()=>{const r=positionWorld.sub(L.box),w=ss(.40,.49,max(abs(dot(r,L.bx)),abs(dot(r,L.by))).div(L.bs).mul(.5)).oneMinus().mul(ss(560,480,abs(dot(r,L.sunD)))).toVar();
+        If(w.greaterThan(0),()=>{const r2=positionWorld.sub(L.box2),w2=ss(.38,.48,max(abs(dot(r2,L.bx)),abs(dot(r2,L.by))).div(L.bs2).mul(.5)).oneMinus().mul(ss(75,60,abs(dot(r2,L.sunD)))).toVar(),s=float(1).toVar();
+          If(w2.lessThan(1),()=>{s.assign(L.near);});If(w2.greaterThan(0),()=>{s.assign(mix(s,L.near2,w2));});o.assign(mix(o,b.x.mul(s),w));});});
+      return mix(1,o,lit).mul(L.cloudShade(p));});
     // the baked reach alone, for things that don't take near shadows
     this.reach=Fn(([p,k])=>{const u=muv(p,S.map).toVar(),b=L.reachT.sample(u).level(0).rg;return mix(1,mix(b.y,b.x,k),rim(p,S.map,250).mul(L.lit1)).mul(L.cloudShade(p));});}
   bakers(){const L=this,S=this.S,mk=(name,node)=>{const m=new THREE.NodeMaterial();m.name=name;m.fragmentNode=node;return m;};

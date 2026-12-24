@@ -12,11 +12,10 @@
 // Textures in the pixel shader: 9 of this file's own (WebGL 2 allows 16 with light.js's); what changes slowly is read at the corners of the squares.
 // Filtered reads inside branches carry their own gradients: WebGPU wants implicit ones only in uniform control flow.
 import * as THREE from 'three/webgpu';
-import {Fn,uniform,uniformArray,float,int,uint,vec2,vec3,vec4,ivec2,texture,textureLoad,uv,attribute,positionWorld,cameraPosition,If,Loop,Discard,mix,clamp,dot,normalize,length,exp,exp2,pow,max,min,abs,sin,cos,floor,fract,mod,sqrt,log2,select,dFdx,dFdy,varying,bitXor,shiftRight,reflect} from 'three/tsl';
+import {Fn,uniform,uniformArray,float,int,uint,vec2,vec3,vec4,ivec2,texture,textureLoad,uv,attribute,positionWorld,cameraPosition,cameraViewMatrix,If,Loop,Discard,mix,clamp,dot,normalize,length,exp,exp2,pow,max,min,abs,sin,cos,floor,fract,mod,sqrt,log2,select,dFdx,dFdy,varying,bitXor,shiftRight,reflect} from 'three/tsl';
 import {ss,muv,rim,patchMesh} from './shared.js';
 import {rockLook} from './rock.js';
 import {distantLook} from './far.js';
-import {Snow} from '../snow.js';
 import {field} from './tracks.js';
 
 const TT=[1.6,8,6,24],TS=[512,512,1024,1024];   // the small shapes: the metres each repeats over, and texels across
@@ -92,18 +91,22 @@ export default class Ground{
   constructor(stage){this.stage=stage;const S=this.S=stage.shared,P=stage.place;this.K=uniform(stage.q.detail);this.F=field(stage);
     this.route=uniformArray(Array.from({length:24},()=>new THREE.Vector4()),'vec4');this.guide=uniform(new THREE.Vector4());this.hole=uniform(new THREE.Vector4(0,0,0,0));
     this.hour=uniform(12);this.fall=uniform(0);const wf=(P.place?.wind??225)*Math.PI/180;this.wind=uniform(new THREE.Vector2(-Math.sin(wf),Math.cos(wf)));
-    this.kinds(P);
-    this.D=TT.map((T,i)=>{const t=new THREE.RenderTarget(TS[i],TS[i],{type:THREE.HalfFloatType,depthBuffer:false,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,anisotropy:8});
+    // the groomers' comb, on the same spots as the game's snow (js/snow.js), which the colour reads as shared.tSnow
+    const n=P.ground.size/2|0,tc=this.tComb=new THREE.DataTexture(new Uint8Array(n*n*4),n,n,THREE.RGBAFormat,THREE.UnsignedByteType);tc.name='snow: groomer comb';tc.minFilter=tc.magFilter=THREE.LinearFilter;tc.generateMipmaps=false;
+    this.mapS=uniform(new THREE.Vector4(n,P.ground.cell*2,0,0));this.comb(P);
+    // (the lumps and swells are smooth shapes: 4x anisotropy draws them as 8x did, and reads far less at a glancing look)
+    this.D=TT.map((T,i)=>{const t=new THREE.RenderTarget(TS[i],TS[i],{type:THREE.HalfFloatType,depthBuffer:false,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,anisotropy:i<2?8:4});
       t.texture.name=['snow: grains','snow: ripples and sastrugi','snow: lumps','snow: swells and old tracks'][i];t.texture.wrapS=t.texture.wrapT=THREE.RepeatWrapping;return t;});
     const m=this.mat=new THREE.MeshBasicNodeMaterial();m.name='ground';m.positionNode=this.shape();m.colorNode=this.paint();
+    // every corner's normal is up: said here, so it isn't carried from the corners to every pixel (the sun's shadows ask for it).
+    // setupNormal, because a basic material ignores normalNode
+    m.setupNormal=()=>vec3(0,1,0).transformDirection(cameraViewMatrix);
     const cap=S.patches.cap;this.cap=cap;this.geo=patchMesh(cap);this.cnt=new Int32Array(40);this.bk=new Uint8Array(cap);
     const mesh=this.mesh=new THREE.Mesh(this.geo,m);mesh.frustumCulled=false;mesh.name='ground';stage.add(this,mesh);}
-  // the kinds of snow (js/snow.js) as a texture; and the groomers' comb: each run's direction near it, and how near a run a spot is
-  kinds(P){const sn=this.sn=P.snow||(P.snow=new Snow(P)),n=sn.n;
-    const t=this.tKind=new THREE.DataTexture(sn.map,n,n,THREE.RGBAFormat,THREE.UnsignedByteType);t.name='snow: kinds';t.minFilter=t.magFilter=THREE.LinearFilter;t.generateMipmaps=false;t.needsUpdate=true;this.kv=sn.version;
-    this.mapS=uniform(new THREE.Vector4(n,sn.cell,0,0));
+  // the groomers' comb: each run's direction near it, and how near a run a spot is. Again for each era's runs
+  comb(P){const n=this.mapS.value.x,c=this.mapS.value.y;
     // r g: (cos 2a, sin 2a) of the nearest run's direction, so that up and down a run are the same; b: how near a run, 1 on it .. 0 some 150 m off
-    const c=sn.cell,o=new Uint8Array(n*n*4).fill(128),best=new Float32Array(n*n).fill(1e9),R=30;
+    const o=this.tComb.image.data.fill(128),best=new Float32Array(n*n).fill(1e9),R=30;
     for(const r of P.runs||[]){const Q=r.points;for(let k=1;k<Q.length;k++){const[ax,az]=Q[k-1],[bx,bz]=Q[k],dx=bx-ax,dz=bz-az,l2=dx*dx+dz*dz;if(l2<1e-6)continue;
       const a2=Math.atan2(dz,dx)*2,cx=Math.round(127.5+127*Math.cos(a2)),cz=Math.round(127.5+127*Math.sin(a2));
       const i0=Math.max(0,Math.floor((Math.min(ax,bx)-R)/c+n/2-.5)),i1=Math.min(n-1,Math.ceil((Math.max(ax,bx)+R)/c+n/2-.5)),j0=Math.max(0,Math.floor((Math.min(az,bz)-R)/c+n/2-.5)),j1=Math.min(n-1,Math.ceil((Math.max(az,bz)+R)/c+n/2-.5));
@@ -114,7 +117,7 @@ export default class Ground{
     for(let pass=0;pass<3;pass++){for(let j=0;j<n;j++){let s=0;for(let i=-rr;i<=rr;i++)s+=a[j*n+Math.min(n-1,Math.max(0,i))];for(let i=0;i<n;i++){b[j*n+i]=s/(2*rr+1);s+=a[j*n+Math.min(n-1,i+rr+1)]-a[j*n+Math.max(0,i-rr)];}}
       for(let i=0;i<n;i++){let s=0;for(let j=-rr;j<=rr;j++)s+=b[Math.min(n-1,Math.max(0,j))*n+i];for(let j=0;j<n;j++){a[j*n+i]=s/(2*rr+1);s+=b[Math.min(n-1,j+rr+1)*n+i]-b[Math.max(0,j-rr)*n+i];}}}
     for(let q=0;q<n*n;q++)o[q*4+2]=Math.round(Math.min(1,a[q]*2.2)*255);
-    const tc=this.tComb=new THREE.DataTexture(o,n,n,THREE.RGBAFormat,THREE.UnsignedByteType);tc.name='snow: groomer comb';tc.minFilter=tc.magFilter=THREE.LinearFilter;tc.generateMipmaps=false;tc.needsUpdate=true;}
+    this.tComb.needsUpdate=true;}
   load(){const S=this.S;for(let i=0;i<4;i++){const n=TS[i],tmp=new THREE.RenderTarget(n,n,{type:THREE.FloatType,depthBuffer:false,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
       const a=new THREE.NodeMaterial();a.name='snow: small shapes';a.fragmentNode=Fn(()=>BAKE[i](uv().mul(TT[i])))();S.run(a,tmp);
       const b=new THREE.NodeMaterial();b.name='snow: their slopes';b.fragmentNode=SLOPES(tmp.texture,n,TT[i],i===0||i===2?1:i===3?2:0);S.run(b,this.D[i]);a.dispose();b.dispose();tmp.dispose();}}
@@ -128,16 +131,17 @@ export default class Ground{
     // read at the corners of the squares, where it changes slowly over them: haze (colour*a + b); the middle and far maps' slopes, the forest
     // and plowed maps; the groomers' comb and how near a run; the wind's soft shapes, a little smoothed; the run's line of tracks far behind
     const vrel=positionWorld.sub(cameraPosition),vd=length(vrel),hb=varying(L.air(vec3(0),vrel,vd),'v_hazeB'),ha=varying(L.air(vec3(1),vrel,vd).x,'v_hazeA');
-    const vr=varying(Fn(()=>{const q=positionWorld.xz,w2=rim(q,S.mapM,2500);return vec4(mix(texture(S.nFar.texture,muv(q,S.mapF)).level(0).rg,texture(S.nMid.texture,muv(q,S.mapM)).level(0).rg,w2),S.wood.sample(muv(q,S.mapM)).level(0).r,S.flat.sample(muv(q,S.map)).level(0).r);})(),'v_rim');
+    const vr=varying(Fn(()=>{const q=positionWorld.xz,w2=rim(q,S.mapM,2500);return vec3(mix(texture(S.nFar.texture,muv(q,S.mapF)).level(0).rg,texture(S.nMid.texture,muv(q,S.mapM)).level(0).rg,w2),S.wood.sample(muv(q,S.mapM)).level(0).r);})(),'v_rim');
     const vc=varying(texture(G.tComb,muv(positionWorld.xz,G.mapS)).level(0).xyz,'v_comb');
-    const vp=varying(Fn(()=>{const q=positionWorld.xz,sp=attribute('aInst','vec4').z.div(32);return S.pil.sample(q.div(S.PS).add(S.pilAt)).level(max(2,log2(sp.div(.25)).add(1))).yz;})(),'v_pil');
+    // (the wind's shapes are none where the snow is plowed: taken off here, so the plowed map isn't carried to the pixels)
+    const vp=varying(Fn(()=>{const q=positionWorld.xz,sp=attribute('aInst','vec4').z.div(32);return S.pil.sample(q.div(S.PS).add(S.pilAt)).level(max(2,log2(sp.div(.25)).add(1))).yz.mul(S.flat.sample(muv(q,S.map)).level(0).r.oneMinus());})(),'v_pil');
     const ln=varying(F.line(positionWorld.xz),'v_line');
     // how much ground a pixel covers, and how near the map's edge
     const dpx=dFdx(p).toVar(),dpy=dFdy(p).toVar(),fp=max(length(dpx),length(dpy)).max(1e-5).toVar(),w1=rim(p,S.map,260).toVar(),u=muv(p,S.map).toVar();
     // the big shapes: the snow's slopes and the wind's soft shapes, the kinds of snow, rock and forest, and the tracks
-    const g=S.N.sample(u).rg.toVar(),sf=S.surf.sample(u).toVar(),km=texture(G.tKind,muv(p,G.mapS)).toVar();
+    const g=S.N.sample(u).rg.toVar(),sf=S.surf.sample(u).toVar(),km=S.snowMap.sample(muv(p,S.mapS)).level(0).toVar();   // the game's snow, this spot's kinds
     const nz=S.noise.sample(p.div(210)).toVar(),nb=S.noise.sample(p.yx.div(1700)).toVar(),tk=F.pixel(p,dpx,dpy,fp,ln);
-    g.assign(mix(vr.xy,g,w1));const g0=vec2(g).toVar(),steep=length(g0).toVar();g.addAssign(vp.mul(S.snow.x).mul(w1).mul(vr.w.oneMinus()));
+    g.assign(mix(vr.xy,g,w1));const g0=vec2(g).toVar(),steep=length(g0).toVar();g.addAssign(vp.mul(S.snow.x).mul(w1));
     const K=kindsOf(km.x,km.y,km.z,km.w),kv=a=>KIND.reduce((s,k,i)=>a[i]?s.add(K[k].mul(a[i])):s,float(0)),kc=a=>KIND.reduce((s,k,i)=>s.add(K[k].mul(vec3(...a[i]))),vec3(0));
     // fresh snow falling softens every small shape
     const soft=float(1).sub(G.fall.mul(.3)).mul(w1).toVar(),det=vec2(0).toVar(),swl=vec2(0).toVar(),cav=float(0).toVar(),grain=float(.5).toVar(),pit=float(0).toVar(),speck=float(0).toVar(),clump=float(.5).toVar();
@@ -174,9 +178,11 @@ export default class Ground{
     If(fp.lessThan(.4).and(w1.greaterThan(0)),()=>{const c=.766,s=.643,rot=v=>vec2(v.x.mul(c).sub(v.y.mul(s)),v.x.mul(s).add(v.y.mul(c))),back=v=>vec2(v.x.mul(c).add(v.y.mul(s)),v.y.mul(c).sub(v.x.mul(s))),T2=TT[2]*1.618;
       const m=texture(D[2],p.div(TT[2])).grad(dpx.div(TT[2]),dpy.div(TT[2])).toVar(),n=texture(D[2],rot(p).div(T2).add(.31)).grad(rot(dpx).div(T2),rot(dpy).div(T2)).toVar(),fm=ss(.4,.15,fp).mul(kv(LOOK.lump)).mul(soft).mul(rough).toVar();
       det.addAssign(m.xy.mul(.62).add(back(n.xy).mul(.38)).mul(fm));cav.addAssign(m.z.mul(.62).add(n.z.mul(.38)).sub(.55).mul(fm).mul(.5));clump.assign(mix(.5,m.w,ss(.4,.1,fp).mul(abs(fm))));
-      // close by, each lump's shadow on the snow behind it: look toward the sun over the lumps, 8 and 22 cm away
+      // close by, each lump's shadow on the snow behind it: look toward the sun over the lumps, 8 and 22 cm away. Their heights differ by .0462 m at
+      // most (the bake below), so where the sun stands too high for that to reach, they aren't read
       If(fp.lessThan(.15).and(fm.greaterThan(.05)).and(vis.greaterThan(.02)),()=>{const H=k=>texture(D[2],p.add(sxz.mul(k)).div(TT[2])).grad(dpx.div(TT[2]),dpy.div(TT[2])).z;
-        const dh=k=>H(k).sub(m.z).mul(.012*.62).mul(fm).sub(tanE.mul(k));occ.assign(ss(0,.004,max(dh(.08),dh(.22))).mul(ss(.15,.06,fp)).mul(.85));});});
+        const dh=k=>H(k).sub(m.z).mul(.012*.62).mul(fm).sub(tanE.mul(k)),top=float(0).toVar();for(const k of[.08,.22])If(tanE.mul(k).lessThan(fm.mul(.029)),()=>{top.assign(max(top,dh(k)));});
+        occ.assign(ss(0,.004,top).mul(ss(.15,.06,fp)).mul(.85));});});
     // the wind's ripples and sastrugi, in patches
     If(fp.lessThan(.35).and(w1.greaterThan(0)).and(max(windy,K.wind.add(K.settled).add(K.crust)).greaterThan(.02)),()=>{const w=texture(D[1],toW(p).div(TT[1])).grad(toW(dpx).div(TT[1]),toW(dpy).div(TT[1])).toVar();
       det.addAssign(fromW(w.xy).mul(ss(.06,.02,fp).mul(max(kv(LOOK.rip),windy)).mul(soft)));det.addAssign(fromW(w.zw).mul(ss(.35,.12,fp).mul(max(kv(LOOK.sas),windy.mul(.8))).mul(S.snow.x.mul(.5).add(.5)).mul(soft)));});
@@ -269,10 +275,8 @@ export default class Ground{
     for(let i=0;i<n;i++){const o=cnt[bk[i]]++*4;A[o]=src[i*4];A[o+1]=src[i*4+1];A[o+2]=src[i*4+2];A[o+3]=0;}
     a.clearUpdateRanges();a.addUpdateRange(0,Math.max(4,n*4));a.needsUpdate=true;this.geo.instanceCount=n;
     const E=f.E,g=E.guide;this.guide.value.set(g[0],g[1],g[2],g[3]);if(E.route){const r=E.route;for(let i=0;i<24;i++)this.route.array[i].set(r[i*4],r[i*4+1],r[i*4+2],r[i*4+3]);}
-    // the kinds of snow: kept up to date for the hour and the weather, and sent again when a new map is ready
-    const h=f.X?.hour??12,sn=this.sn;sn.update(h,E,f.place.ground.snow);if(sn.version!==this.kv){this.kv=sn.version;this.tKind.image.data=sn.map;this.tKind.needsUpdate=true;}
-    this.hour.value=h;this.fall.value=E.snow||0;}
-  era(place){if(place.snow!==this.sn){this.sn=place.snow||(place.snow=new Snow(place));this.kv=-1;}}
-  dispose(){this.geo.dispose();this.mat.dispose();for(const t of this.D)t.dispose();this.tKind.dispose();this.tComb.dispose();}
+    this.hour.value=f.X?.hour??12;this.fall.value=E.snow||0;}
+  era(place){this.comb(place);}
+  dispose(){this.geo.dispose();this.mat.dispose();for(const t of this.D)t.dispose();this.tComb.dispose();}
 }
 const sign1=x=>select(x.lessThan(0),float(-1),float(1));

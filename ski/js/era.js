@@ -1,6 +1,6 @@
 // The resort as it stood in one era, laid over the untouched mountain: lifts, buildings, roads, lots, lights, clearings and the runs of the time.
 // All of it is data in places/NAME/era-ID.json, and nothing here draws. Untouched is no era at all: switching back puts back exactly what loadPlace made.
-import {liftsOf,reach,RIDER} from './lifts.js';import {online} from './ground.js';import {POLE,TIMBER,GANTRY} from './liftshapes.js';import {lampMap} from './lamps.js';import {Area} from './area.js';
+import {liftsOf,reach,RIDER} from './lifts.js';import {online} from './ground.js';import {POLE,TIMBER,GANTRY} from './liftshapes.js';import {lampMap} from './lamps.js';import {Area} from './area.js';import {Snow} from './snow.js';
 export const GRADES=['firm','recalled','worked out','made up'];
 // a lift entry of another kind ("unknown") is kept as a record of what a map shows, and nothing is built for it
 const built=d=>d.kind==='chair'||d.kind==='tow';
@@ -19,7 +19,9 @@ export function applyEra(P,E){const g=P.ground;P.base??={runs:P.runs,trees:P.tre
 // The same for a game that is open: the renderer, the forest it draws and the runs it remembers follow. get reads a file, as for loadPlace.
 // A renderer that has era(P) refreshes itself from the place: heights, forest, surface map and the resort. Otherwise the snow and forest are refreshed here.
 export async function switchEra(G,id,get){const P=G.place,E=id?(P.loaded??={})[id]??=await loadEra(P,id,get):null;
-  applyEra(P,E);G.chair=null;G.runs=[];G.run=null;const R=G.R;if(R.era)R.era(P);else{R.trees?.swap?.(P.trees);R.snow?.();}return P;}
+  applyEra(P,E);G.chair=null;G.runs=[];G.run=null;
+  if(G.snow)G.snow=G.s.snow=new Snow(P);   // the game's snow grooms the runs it was made with: again, with these
+  const R=G.R;if(R.era)R.era(P);else{R.trees?.swap?.(P.trees);R.snow?.();}return P;}
 function plant(P,T){P.trees=T;P.ground.trees=T;if(T)P.ground.plant();}
 // ---------- the runs of the time: some hidden, some renamed, some added
 function runsOf(R,q){if(!q)return{runs:R,hidden:[]};const hide=new Set((q.hide||[]).map(h=>h.name??h)),ren=q.rename||{},out=[],hidden=[];

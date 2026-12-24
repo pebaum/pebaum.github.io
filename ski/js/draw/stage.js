@@ -23,9 +23,13 @@ export const TEXTURES=16;
 async function limits(){try{const a=navigator.gpu&&await navigator.gpu.requestAdapter({powerPreference:'high-performance',featureLevel:'compatibility'});
   return a?{maxSampledTexturesPerShaderStage:a.limits.maxSampledTexturesPerShaderStage}:{};}catch{return{};}}
 
+// Why the WebGL 2 path draws though WebGPU is there, or '' when WebGPU does. On Windows with a Qualcomm chip WebGL 2 draws the same picture about a quarter
+// faster (Skyline, 1080p, High: 21 against 28 ms, docs/next.md). &webgpu and &webgl choose by hand
+async function fallback(o){if(o.webgl)return'asked';if(o.webgpu||!navigator.gpu||!/windows/i.test(navigator.userAgentData?.platform||navigator.userAgent))return'';
+  try{const a=await navigator.gpu.requestAdapter({powerPreference:'high-performance'});return/qualcomm/i.test(a?.info?.vendor||'')?'faster on this chip':'';}catch{return'';}}
 // Make the renderer. Returns a maker for the game, or null when the browser can't draw with either WebGPU or WebGL 2
 export async function start(canvas,o={}){
-  const why=o.webgl?'asked':'';
+  const why=await fallback(o);
   const renderer=new THREE.WebGPURenderer({canvas,antialias:false,alpha:false,depth:false,stencil:false,reversedDepthBuffer:true,forceWebGL:!!why,powerPreference:'high-performance',requiredLimits:why?{}:await limits()});renderer.why=why;
   renderer.onError=e=>console.error('graphics error:',e&&(e.message||e));
   try{await renderer.init();}catch(e){console.error(e);return null;}

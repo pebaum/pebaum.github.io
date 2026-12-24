@@ -94,7 +94,7 @@ export class Shared{
   frame(f){const E=f.E,G=this.stage.place.ground,P=this.stage.place.place;this.T.value=E.t;this.drift.value.set(E.drift,E.drift*.35);
     this.warp.value.set(this.W.a,this.W.d0,this.W.d1);this.areaU.value.set(this.A.c,this.A.keep);
     this.snow.value.set(G.amp,G.snow,Math.min(1,.28+.62*G.snow+E.snow*.12),G.powder);this.treeline.value=P.treeline??1600;this.treeFar.value=f.q.treeFar;
-    const K=f.s&&f.s.snow;if(K&&K.version!==this.snowV){this.snowV=K.version;fill(this.tSnow,K.map,K.n,K.n);this.mapS.value.set(K.n,K.cell,0,0);}
+    const K=f.s&&f.s.snow;if(K&&(K!==this.snowK||K.version!==this.snowV)){this.snowK=K;this.snowV=K.version;fill(this.tSnow,K.map,K.n,K.n);this.mapS.value.set(K.n,K.cell,0,0);}
     this.patches.select(f.cam.p,f.planes,f.q.detail,f.q.least);}
   dispose(){for(const t of[this.tH,this.tFlat,this.tBuilt,this.tMid,this.tFar,this.tSurf,this.tWood,this.tPil,this.tNoise,this.tSnow,this.tOut])t.dispose();for(const t of[this.nH,this.nMid,this.nFar])t.dispose();}
 }

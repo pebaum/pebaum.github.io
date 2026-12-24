@@ -6,7 +6,7 @@
 // js/game.js calls both as it called today's (js/fx.js): tracks.add(s, pow), dent(p, r, D), wipe(), tracks.old = null;
 // spray.ski(s, pow, dt), puff(p, v, k, g), shed(x, y, z, size, k), step(dt, wind), and fills spray.d with 0.
 import * as THREE from 'three/webgpu';
-import {float,vec2,vec4,texture,uniform,max,abs,clamp,exp,mix,dFdx,dFdy,select} from 'three/tsl';
+import {Fn,If,float,vec2,vec4,texture,uniform,max,abs,clamp,exp,mix,dFdx,dFdy,select} from 'three/tsl';
 
 const cl=(x,a,b)=>x<a?a:x>b?b:x,ssj=(a,b,x)=>{const t=cl((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 // The shape across a groove, in metres: a floor as wide as the ski, walls that lean out as the snow gets deeper, a low rim of snow pushed up beside it.
@@ -89,23 +89,27 @@ export class TrackField{
         this.stg.needsUpdate=true;this.to.set(bx,by);R.copyTextureToTexture(this.stg,L.tex,this.box,this.to);}
       L.nd=0;}}
   // ---------- in the shader
-  // the marks at ground point p, in a vertex: their height, blurred over soft metres (the spacing of the vertices)
-  vertex(p,soft){const L=this.L,c=this.ctr,m=max(abs(p.x.sub(c.x)),abs(p.y.sub(c.y))).toVar(),k=[0,1,2].map(i=>float(1).sub(clampS(L[i].reach-L[i].band,L[i].reach,m)));
-    const r=L.map(l=>texture(l.tex,p.div(l.size)).level(0)),h2=r[2].x.mul(r[2].x).mul(-DEEP).mul(k[2]);
-    const g=i=>grooveN(r[i].x.mul(DMAX),r[i].y.mul(WMAX),r[i].z.mul(r[i].z).mul(DEEP),soft.max(L[i].cell)).x;
-    return mix(mix(h2,g(1),k[1]),g(0),k[0]);}
+  // the marks at ground point p, in a vertex: their height, blurred over soft metres (the spacing of the vertices). Each level is read only inside its reach
+  vertex(p,soft){const L=this.L,c=this.ctr,m=max(abs(p.x.sub(c.x)),abs(p.y.sub(c.y))).toVar(),k=i=>float(1).sub(clampS(L[i].reach-L[i].band,L[i].reach,m)),h=float(0).toVar();
+    If(m.lessThan(L[2].reach),()=>{const x=texture(L[2].tex,p.div(L[2].size)).level(0).x;h.assign(x.mul(x).mul(-DEEP).mul(k(2)));});
+    for(const i of[1,0])If(m.lessThan(L[i].reach),()=>{const r=texture(L[i].tex,p.div(L[i].size)).level(0).toVar();h.assign(mix(h,grooveN(r.x.mul(DMAX),r.y.mul(WMAX),r.z.mul(r.z).mul(DEEP),soft.max(L[i].cell)).x,k(i)));});
+    return h;}
   // the run's soft line far behind, in a vertex: vec4(height, slope x, slope z, loose snow), already faded in by distance from the skier.
   // The ground spreads it over its triangles, so the pixel shader keeps its textures for the near marks
-  line(p){const L=this.L[2],c=this.ctr,m=max(abs(p.x.sub(c.x)),abs(p.y.sub(c.y))),k=float(1).sub(clampS(L.reach-L.band,L.reach,m)).toVar(),e=L.cell;
-    const h=q=>{const v=texture(L.tex,q.div(L.size)).level(0).x;return v.mul(v).mul(-DEEP);},h0=h(p).toVar();
-    return vec4(h0,h(p.add(vec2(e,0))).sub(h0).div(e),h(p.add(vec2(0,e))).sub(h0).div(e),texture(L.tex,p.div(L.size)).level(0).w).mul(k);}
+  line(p){return Fn(()=>{const L=this.L[2],c=this.ctr,m=max(abs(p.x.sub(c.x)),abs(p.y.sub(c.y))).toVar(),e=L.cell,o=vec4(0).toVar();
+    If(m.lessThan(L.reach),()=>{const at=q=>texture(L.tex,q.div(L.size)).level(0),v=at(p).toVar(),h=x=>x.mul(x).mul(-DEEP),h0=h(v.x).toVar();
+      o.assign(vec4(h0,h(at(p.add(vec2(e,0))).x).sub(h0).div(e),h(at(p.add(vec2(0,e))).x).sub(h0).div(e),v.w).mul(float(1).sub(clampS(L.reach-L.band,L.reach,m))));});
+    return o;})();}
   // the marks at p, in a pixel: height, slope (d height / dx, dz) and loose snow, from the two sharp levels over the soft line (ln, from line()).
   // dpx, dpy: how p changes from pixel to pixel. Call it outside branches
   pixel(p,dpx,dpy,soft,ln){const L=this.L,c=this.ctr,m=max(abs(p.x.sub(c.x)),abs(p.y.sub(c.y))).toVar(),k=[0,1].map(i=>float(1).sub(clampS(L[i].reach-L[i].band,L[i].reach,m)).toVar());
-    const r=[0,1].map(i=>texture(L[i].tex,p.div(L[i].size)).level(0).toVar()),det=dpx.x.mul(dpy.y).sub(dpx.y.mul(dpy.x)),dt=select(abs(det).lessThan(1e-14),float(1e-14),det).toVar();
-    const grad=v=>{const vx=dFdx(v),vy=dFdy(v);return vec2(dpy.y.mul(vx).sub(dpx.y.mul(vy)),dpx.x.mul(vy).sub(dpy.x.mul(vx))).div(dt);};
-    const lv=i=>{const d=r[i].x.mul(DMAX).toVar(),q=grooveN(d,r[i].y.mul(WMAX),r[i].z.mul(r[i].z).mul(DEEP),soft.max(L[i].cell*.5)).toVar();return{h:q.x,g:grad(d).mul(q.y)};};
-    const A=lv(0),B=lv(1),h=mix(mix(ln.x,B.h,k[1]),A.h,k[0]),g=mix(mix(ln.yz,B.g,k[1]),A.g,k[0]),loose=mix(mix(ln.w,r[1].w,k[1]),r[0].w,k[0]);
+    // each level is read to 3 m past its reach (where it counts for nothing), so the slope from pixel to pixel is sound wherever it counts.
+    // v: the distance from a groove, the height, its change with that distance, loose snow; where not read, an untouched spot
+    const v=[0,1].map(i=>{const o=vec4(DMAX,0,0,0).toVar();If(m.lessThan(L[i].reach+3),()=>{const r=texture(L[i].tex,p.div(L[i].size)).level(0).toVar(),d=r.x.mul(DMAX),q=grooveN(d,r.y.mul(WMAX),r.z.mul(r.z).mul(DEEP),soft.max(L[i].cell*.5)).toVar();o.assign(vec4(d,q.x,q.y,r.w));});return o;});
+    const det=dpx.x.mul(dpy.y).sub(dpx.y.mul(dpy.x)),dt=select(abs(det).lessThan(1e-14),float(1e-14),det).toVar();
+    const grad=x=>{const vx=dFdx(x),vy=dFdy(x);return vec2(dpy.y.mul(vx).sub(dpx.y.mul(vy)),dpx.x.mul(vy).sub(dpy.x.mul(vx))).div(dt);};
+    const lv=i=>({h:v[i].y,g:grad(v[i].x).mul(v[i].z)});
+    const A=lv(0),B=lv(1),h=mix(mix(ln.x,B.h,k[1]),A.h,k[0]),g=mix(mix(ln.yz,B.g,k[1]),A.g,k[0]),loose=mix(mix(ln.w,v[1].w,k[1]),v[0].w,k[0]);
     return{h,g,loose,near:k[0]};}
 }const clampS=(a,b,x)=>{const t=clamp(x.sub(a).div(b-a),0,1);return t.mul(t).mul(t.mul(-2).add(3));};
 const FIELDS=new WeakMap();
