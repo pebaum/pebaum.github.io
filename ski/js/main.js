@@ -1,7 +1,7 @@
 // The page: loading, menu, map, keys, pad, settings. The mountain and the skiing live in game.js.
 // With the new picture the menu is the mountain itself, seen from the air (js/mapview.js, drawn by js/draw/map3d.js):
 // point anywhere, press, and the view flies down into the skier's eyes. The old picture (?old) keeps the flat painted map (js/map.js).
-import {loadPlace} from './place.js';import {Game} from './game.js';import {SKIES,sunAt} from './look.js';import {FILMS} from './film.js';import {QUALITY} from './render.js';import {Sound} from './sound.js';import {RunMap} from './map.js';import {liftKey,liftHint} from './ride.js';
+import {loadPlace} from './place.js';import {Game} from './game.js';import {SKIES,sunAt} from './look.js';import {FILMS} from './film.js';import {QUALITY} from './render.js';import {Sound} from './sound.js';import {RunMap} from './map.js';import {liftKey,liftHint} from './ride.js';import * as power from './power.js';
 import {loadEra,switchEra} from './era.js';import {MapView,dropIn} from './mapview.js';import {nudge,nearRun,stand,INSIDE} from './pick.js';import {STYLE,SKIS} from './ski.js';
 const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)],cl=(x,a,b)=>Math.max(a,Math.min(b,x));
 const store=(()=>{const k='ski-settings-2';let s={};try{s=JSON.parse(localStorage.getItem(k))||{};}catch{}return{get:(n,d)=>s[n]??d,set:(n,v)=>{s[n]=v;try{localStorage.setItem(k,JSON.stringify(s));}catch{}}};})();
@@ -10,19 +10,21 @@ const HELP={easy:['Easy','The snow holds your speed down and forgives rough land
 // how many people share the mountain, in an era with a resort (docs/people.md). js/crowd.js brings them
 const PEOPLE=[['none','Nobody','Just you on the mountain'],['few','A few','A few skiers here and there, and no lines'],['busy','Busy','Skiers on every run, and short lines at the lifts'],['holiday','Holiday','A holiday crowd: busy runs and long lines at the lifts']];
 const MODES=[['free','Free ski','Go anywhere. No line on the snow to follow.'],['line','Show the way','A faint line of light leads to the bottom.'],['ride','Take me down','It skis itself. Look around and enjoy it.']];
-const canvas=$('#view'),load=$('#load'),bar=$('#bar'),say=$('#say'),ASK=new URLSearchParams(location.search);let G,M,V=null,sel=-1,sound=new Sound(),state='load',keys={},look={t:9,x:0},pad=null,last=0,met={n:0,ms:0},auto='high',hov=-1,drawn=false,busy=[];
+const canvas=$('#view'),load=$('#load'),bar=$('#bar'),say=$('#say'),ASK=new URLSearchParams(location.search),OLD=ASK.has('old');let G,M,V=null,sel=-1,sound=new Sound(),state='load',keys={},look={t:9,x:0},pad=null,last=0,met={n:0,ms:0},auto='high',hov=-1,drawn=false,busy=[];
 const fail=(h,t)=>{load.hidden=false;load.classList.remove('gone');say.textContent=h;$('#sub').textContent=t;$('#track').hidden=true;};
 let got=0;const TOTAL=13.3e6,wait=()=>new Promise(r=>setTimeout(r,16));
 async function get(p){const r=await fetch(p);if(!r.ok)throw new Error('missing '+p);const rd=r.body.getReader(),a=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;a.push(value);n+=value.length;got+=value.length;bar.style.width=Math.min(100,got/TOTAL*88)+'%';}const o=new Uint8Array(n);let k=0;for(const x of a){o.set(x,k);k+=x.length;}return o;}
 (async()=>{try{
   // the new picture: three.js with WebGPU, or WebGL 2 where the browser lacks it (?webgl forces that). With ?old, the old picture
   let gl=null,make=null;
-  if(!ASK.has('old')){const m=await import('./draw/stage.js');make=await m.start(canvas,{webgl:ASK.has('webgl'),webgpu:ASK.has('webgpu'),test:ASK.has('test')||ASK.has('bench')});if(!make)return fail('This browser can\u2019t draw the mountain','It needs WebGPU or WebGL 2. Try the latest Chrome, Edge or Firefox with hardware acceleration switched on.');}
+  if(!OLD){await chooseBackend();auto=guessNow();const m=await import('./draw/stage.js');make=await m.start(canvas,{webgl:ASK.has('webgl')||asked==='webgl',webgpu:ASK.has('webgpu')||asked==='webgpu',test:ASK.has('test')||ASK.has('bench')});if(!make&&asked){write(memKey,{...mem,trying:null,dead:[...mem.dead,asked]});return location.reload();}if(!make)return fail('This browser can\u2019t draw the mountain','It needs WebGPU or WebGL 2. Try the latest Chrome, Edge or Firefox with hardware acceleration switched on.');}
   else{gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});if(!gl)return fail('This browser can\u2019t draw the mountain','It needs WebGL 2. Try the latest Chrome, Edge or Firefox with hardware acceleration switched on.');
     if(!gl.getExtension('EXT_color_buffer_float'))return fail('This graphics card can\u2019t draw the mountain','It needs floating point pictures, which this one doesn\u2019t offer.');
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();state='lost';fail('The graphics card stopped','Reload the page to start again. A lower picture setting may help.');});}
+  // the level saved last time, so that the shaders are built once, for that one
+  if(make&&S.q==='auto'){const s=read(power.resultKey(chip,make.webgpu?'webgpu':'webgl',screenNow()));if(power.usable(s))auto=s.level;}
   const name=JSON.parse(new TextDecoder().decode(await get('places/index.json')))[0],place=await loadPlace(name,get,t=>{if(t==='Reading the mountain')performance.mark('ski:downloaded');say.textContent=t;});performance.mark('ski:decoded');say.textContent='Laying down the snow';await wait();place.ground.depth(S.snow);
-  G=new Game(gl,place,QUALITY[S.q]?S.q:'high',make);window.game=G;say.textContent='Making the light';
+  G=new Game(gl,place,level(),make);window.game=G;G.oneFrame=oneFrame;say.textContent='Making the light';
   if(make){G.R.onLost=()=>{state='lost';fail('The graphics card stopped','Reload the page to start again. A lower picture setting may help.');};G.load();bar.style.width='92%';await G.R.ready();}
   else{const P=Object.values(G.R.P).concat(G.body.P,G.body.D,G.tracks.P,G.spray.P,G.flakes.P);for(let i=0;i<900&&!P.every(p=>G.R.gx.ready(p));i++){bar.style.width=88+Math.min(8,i/40)+'%';await wait();}G.load();performance.mark('ski:compiled');}
   // the era the menu opens in: the one chosen last time if the place has it, else the place's own choice (firstEra in place.json). The old picture opens without one
@@ -32,9 +34,76 @@ async function get(p){const r=await fetch(p);if(!r.ok)throw new Error('missing '
   bar.style.width='100%';G.look.set(S.sky,true);G.look.hour=S.hour;sel=firstRun();
   if(G.R.isThree){V=new MapView(G,{fmt,help:()=>STYLE[S.help],labels:$('#labels'),card:$('#mapcard'),onRun:i=>{S.spot=null;choose(i);},onLift:l=>atLift(l),busy:()=>busy});G.R.map=V;document.body.classList.add('map3d');}
   else M=new RunMap($('#map'),place);
-  menu();apply();size();choose(sel,true);if(V)V.home(true);state='menu';load.classList.add('gone');setTimeout(()=>{if(state!=='lost')load.hidden=true;},950);requestAnimationFrame(tick);
+  menu();apply();size();if(make)await fitPicture();choose(sel,true);if(V)V.home(true);state='menu';load.classList.add('gone');setTimeout(()=>{if(state!=='lost')load.hidden=true;},950);requestAnimationFrame(tick);
 }catch(e){console.error(e);fail('Something stopped the mountain from loading',String(e.message||e).slice(0,300));}})();
-function size(){const lv=QUALITY[S.q]?S.q:auto,r=Math.min(devicePixelRatio||1,lv==='high'?1.5:1),w=Math.round(innerWidth*r),h=Math.round(innerHeight*r);canvas.width=w;canvas.height=h;G.R.outW=w;G.R.outH=h;if(G.R.level)G.R.level(lv);else G.R.q=QUALITY[lv];G.R.resize(w,h);G.fov=(innerWidth<innerHeight?88:78)/57.3;mapArea();}
+function size(){const lv=level(),r=Math.min(devicePixelRatio||1,power.RATIO[lv]),w=Math.round(innerWidth*r),h=Math.round(innerHeight*r);canvas.width=w;canvas.height=h;G.R.outW=w;G.R.outH=h;if(G.R.level){G.R.level(lv);G.R.fit(S.q==='auto'?autoK:1);}else G.R.q=QUALITY[lv];G.R.resize(w,h);G.fov=(innerWidth<innerHeight?88:78)/57.3;if(tuner)tuner.screen=screenNow();showQ();mapArea();}
+// ---------- fitting the picture to this computer: js/power.js decides; here is the measuring and remembering
+const read=k=>{try{return JSON.parse(localStorage.getItem(k));}catch{return null;}},write=(k,v)=>{if(k)try{localStorage.setItem(k,JSON.stringify(v));}catch{}};
+let chip='',memKey='',mem={},asked=null,fitKey='',autoK=1,tuner=null,refresh=1000/60,still=0,fps=0,fpsN=0,fpsMs=0,sampleIn=2,sampling=false;
+const screenNow=()=>({w:innerWidth,h:innerHeight,dpr:devicePixelRatio||1});
+// the level drawn at: the one chosen, or what Automatic picked. The old picture has no Basic
+const level=()=>power.LEVELS.includes(S.q)?OLD&&S.q==='basic'?'light':S.q:auto;
+const guessNow=()=>power.guess({chip,cores:navigator.hardwareConcurrency,memory:navigator.deviceMemory,touch:matchMedia('(pointer:coarse)').matches,pixels:innerWidth*innerHeight*(devicePixelRatio||1)**2});
+// the graphics chip's name, the ways of drawing this browser has, and which to ask for: the usual one (null), or the other
+async function chooseBackend(){const n=[],have=[];
+  try{const a=await Promise.race([navigator.gpu?.requestAdapter({powerPreference:'high-performance'}),new Promise(r=>setTimeout(r,3000))]);if(a){have.push('webgpu');const i=a.info||{};n.push(i.vendor,i.architecture,i.device,i.description,(i.isFallbackAdapter??a.isFallbackAdapter)&&'software');}}catch{}
+  try{const gl=document.createElement('canvas').getContext('webgl2',{powerPreference:'high-performance'});if(gl){have.push('webgl');const x=gl.getExtension('WEBGL_debug_renderer_info');n.push(gl.getParameter(x?x.UNMASKED_RENDERER_WEBGL:gl.RENDERER));gl.getExtension('WEBGL_lose_context')?.loseContext();}}catch{}
+  chip=n.filter(Boolean).join(' ').slice(0,200);
+  if(ASK.has('webgl')||ASK.has('webgpu'))return;   // the address chose: nothing is learned from it
+  memKey=`ski-backend-${power.VERSION}|${chip}`;const b=power.backendFor(read(memKey)||{},have,S.q==='auto');mem=b.mem;asked=b.use;write(memKey,mem);
+  // closing the page while it loads isn't a crash
+  addEventListener('pagehide',()=>{if(state==='load'&&asked&&!$('#track').hidden)write(memKey,{...mem,trying:null});});}
+// Automatic: what was saved last time, else measured now behind the loading screen. The other backend is measured on its first go
+async function fitPicture(){const backend=G.R.webgpu?'webgpu':'webgl';
+  if(asked&&backend!==asked){mem={...mem,dead:[...mem.dead,asked]};asked=null;}   // the browser couldn't give it
+  fitKey=power.resultKey(chip,backend,screenNow());
+  if(S.q==='auto'){refresh=await idleFrame();const saved=read(fitKey);
+    if(power.usable(saved)&&!(asked&&mem.speed?.[backend]===undefined))startAuto(saved,'saved');
+    else if(document.hidden){fitKey='';startAuto({level:auto,k:1},'guessed');}   // a hidden page can't be timed
+    else if(softwareNow()){startAuto({level:'basic',k:.5,f:{gpu:100,js:1}},'software');remember();if(memKey)mem=power.learned(mem,backend,100,false);}   // timing it would take minutes
+    else{say.textContent='Fitting the picture to this computer';await wait();await wait();
+      const t0=performance.now(),r=await measure().catch(e=>(console.error(e),null));
+      if(r){startAuto({level:r.level,k:r.k,f:r.factors},'measured',Math.round(performance.now()-t0));remember();if(memKey)mem=power.learned(mem,backend,r.speed,power.rank(r.level)>=2);}
+      else{fitKey='';startAuto({level:auto,k:1},'guessed');}}
+    size();}
+  write(memKey,{...mem,trying:null});}
+// whether what draws is software, whatever the other backend has
+function softwareNow(){const b=G.R.renderer.backend,i=b.device?.adapterInfo,gl=b.gl;
+  return power.software(G.R.webgpu?[i?.vendor,i?.architecture,i?.description,i?.isFallbackAdapter&&'software'].join(' '):String(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL??gl.RENDERER)));}
+const idleFrame=()=>new Promise(res=>{const a=[];let last=0;const f=t=>{if(last)a.push(t-last);last=t;if(a.length<8)requestAnimationFrame(f);else res(a.sort((x,y)=>x-y)[2]);};requestAnimationFrame(f);setTimeout(res,600,1000/60);});
+// kept when the graphics chip has finished what it was asked so far. A WebGL fence only hears of it when the chip is spoken to, so it is
+// nudged now and then: often enough to be quick, not so often that it slows the frames being timed
+function chipDone(){const b=G.R.renderer.backend;if(G.R.webgpu)return b.device.queue.onSubmittedWorkDone();
+  const gl=b.gl,s=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();
+  return new Promise(res=>{const c=new MessageChannel(),t0=performance.now();let at=t0;
+    c.port1.onmessage=()=>{const now=performance.now();if(gl.getSyncParameter(s,gl.SYNC_STATUS)===gl.UNSIGNALED&&now-t0<8000){if(now-at>2){at=now;gl.flush();}c.port2.postMessage(0);}else{gl.deleteSync(s);c.port1.close();res();}};c.port2.postMessage(0);});}
+// one frame of the game, drawn and waited for, as the measurement sees it (tools/test/fit.mjs --ref too)
+const oneFrame=()=>{const t=performance.now();G.idle(1/60);G.draw(1/60);return{js:performance.now()-t,done:chipDone()};};
+// the real skiing view down the place's first run, with people: drawn and waited for, then everything put back
+async function measure(){const pl=G.place,s=G.s,was={x:s.x[0],z:s.x[2],yaw:s.yaw,run:G.run,ri:G.ri,view:G.view,k:V?.k};
+  G.start(Math.max(0,pl.runs.findIndex(r=>r.name===(pl.era?.first||pl.place.first))));const a=G.run.at(300),b=G.run.at(306),y=Math.atan2(b[0]-a[0],-(b[1]-a[1]));
+  s.place(a[0],a[1],y);G.camYaw=y;G.view='eyes';G.R.look.fade=1;if(V)V.k=0;G.crowd?.set?.('busy');
+  // the shaders for this view are built first (they would be at the first frame anyway), then the clock starts
+  const build=()=>G.R.scenePass.compileAsync(G.R.renderer).catch(e=>console.warn(e));
+  try{G.idle(1/60);await build();performance.mark('ski:fit-built');await oneFrame().done;performance.mark('ski:fit-first');return await power.measure({level:auto,screen:screenNow(),draw:oneFrame,apply:async(l,k)=>{const was=auto;auto=l;autoK=k;size();if(l!==was)await build();}});}
+  finally{s.place(was.x,was.z,was.yaw);G.run=was.run;G.ri=was.ri;G.view=was.view;G.camYaw=was.yaw;if(V)V.k=was.k;crowdSent=null;crowd();}}
+function startAuto(s,how,ms){auto=s.level;autoK=s.k;tuner=new power.Tuner({level:auto,k:autoK,screen:screenNow(),factors:s.f,refresh});G.fit={how,level:auto,k:autoK,ms,backend:G.R.webgpu?'webgpu':'webgl',chip};}
+function fromMemory(){const s=read(fitKey);if(power.usable(s))startAuto(s,'saved');else{fitKey='';startAuto({level:guessNow(),k:1},'guessed');}}
+function remember(){if(tuner&&fitKey)write(power.resultKey(chip,G.fit.backend,screenNow()),{level:tuner.level,k:tuner.k,f:tuner.base});}
+// while skiing the tuner hears every frame; a level changes only in calm moments
+function fitTick(real){const skiing=state==='play'||state==='ready';
+  if(skiing&&real<2000){fpsN++;if((fpsMs+=real)>=2000){fps=1000*fpsN/fpsMs;fpsN=fpsMs=0;}}
+  if(!tuner||S.q!=='auto'||state==='photo')return;
+  still=skiing&&(state==='ready'||G.s.speed<.5)?still+real/1000:0;
+  const act=tuner.frame(real,{skiing,calm:state==='menu'||state==='pause'||still>=2||!!G.chair});
+  if(act){const was=auto;auto=act.level;autoK=act.k;if(auto!==was){fps=fpsN=fpsMs=0;size();}else G.R.fit(autoK);Object.assign(G.fit,{level:auto,k:autoK});remember();}}
+// now and then a frame is waited for, to know how much there is to spare
+function sample(started,real){if(!tuner||S.q!=='auto'||sampling||state!=='play'&&state!=='ready'||(sampleIn-=Math.min(real,100)/1000)>0)return;sampleIn=2;sampling=true;
+  const sent=performance.now(),js=sent-started;chipDone().then(()=>{const ms=performance.now()-sent;if(ms<400)tuner.sample(js,Math.max(js,ms));}).finally(()=>sampling=false);}
+// what the picture is doing, in a line under its setting
+function showQ(){const e=$('#qNote');if(!e||!G)return;const lv=level(),name={basic:'Basic',light:'Light',medium:'Medium',high:'High'}[lv],
+  n=fps||(tuner&&S.q==='auto'?Math.min(60,1000/power.frameMs(lv,autoK,screenNow(),tuner.base)):0);
+  e.textContent=(S.q==='auto'?`Automatic chose ${name} for this computer.`:`${name}, as you chose.`)+(!n?'':n<10?' Only a few frames a second.':` About ${Math.round(n/5)*5} frames a second.`);}
 addEventListener('resize',()=>G&&state!=='load'&&state!=='lost'&&size());
 // the part of the window the menu leaves free for the mountain, and the places the names must keep out of
 function mapArea(){if(!V)return;const W=innerWidth,H=innerHeight,R=q=>{const e=$(q);if(!e||e.hidden||!e.offsetParent)return null;const r=e.getBoundingClientRect();return r.width&&r.height?[r.left,r.top,r.right,r.bottom]:null;};
@@ -45,7 +114,7 @@ const clock=h=>{const m=Math.floor(h*60+.5)%1440,a=Math.floor(m/60),b=String(m%6
 // ---------- menu
 const btn=(v,t)=>{const b=document.createElement('button');b.type='button';b.setAttribute('role','radio');b.dataset.v=v;b.append(t);return b;};
 function radio(id,list,key,fn){const el=$(id);el.replaceChildren(...list.map(([v,n])=>{const b=btn(v,n);b.onclick=()=>{put(key,v);apply();fn&&fn(v);};return b;}));el.dataset.k=key;}
-function mark(){$$('[data-k]').forEach(g=>{for(const b of g.children){const on=b.dataset.v===String(S[g.dataset.k]);b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1;}});
+function mark(){showQ();$$('[data-k]').forEach(g=>{for(const b of g.children){const on=b.dataset.v===String(S[g.dataset.k]);b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1;}});
   $('#skyNote').textContent=SKIES[S.sky].note+'.';$('#filmNote').textContent=FILMS.find(f=>f.id===S.film).note+'.';$('#modeNote').textContent=MODES.find(m=>m[0]===S.mode)[2];$('#helpNote').textContent=HELP[S.help][1];$('#skisNote').textContent=(SKIS[S.skis]||SKIS.shaped).note+'.';$('#hourText').textContent=clock(G.look.hour);$('#hour').value=G.look.hour;$('#auto').checked=S.auto;snowSay(S.snow);
   const e=(G.place.place.eras||[]).find(e=>e.id===S.era);$('#eras').hidden=!e;$('#eraNote').textContent=e?e.note+'.':'';
   const pp=PEOPLE.find(p=>p[0]===S.people)||PEOPLE[2];$('#vPeople').textContent=pp[1];$('#peopleNote').textContent=pp[2]+'.';$('#vSky').textContent=SKIES[S.sky].name;$('#vFilm').textContent=FILMS.find(f=>f.id===S.film)?.name||'';}
@@ -78,7 +147,7 @@ function menu(){const pl=G.place.place;$('#name').textContent=pl.title;document.
   radio('#mode',MODES,'mode');radio('#help',Object.entries(HELP).map(([k,h])=>[k,h[0]]),'help');radio('#skis',Object.entries(SKIS).map(([k,s])=>[k,s.name]),'skis');radio('#sky',Object.entries(SKIES).map(([k,s])=>[k,s.name]),'sky',v=>G.look.set(v,true));radio('#film',FILMS.map(f=>[f.id,f.name]),'film');radio('#people',PEOPLE.map(p=>[p[0],p[1]]),'people');
   // #14 puts a small live picture of each film look in its .pic
   for(const b of $$('#film button')){const p=document.createElement('span');p.className='pic';p.setAttribute('aria-hidden','true');b.prepend(p);}
-  radio('#q',[['auto','Auto'],['light','Light'],['medium','Medium'],['high','High']],'q',()=>{auto='high';met={n:0,ms:0};size();});radio('#units',[['us','mph and feet'],['metric','km/h and metres']],'units',()=>{runs();choose(sel,true);});radio('#hand',[['keys','Keys'],['mouse','Mouse']],'hand');
+  radio('#q',[['auto','Automatic'],['basic','Basic'],['light','Light'],['medium','Medium'],['high','High']],'q',()=>{if(OLD){auto='high';met={n:0,ms:0};}else{fps=fpsN=fpsMs=0;if(S.q==='auto'&&!tuner)fromMemory();}size();});radio('#units',[['us','mph and feet'],['metric','km/h and metres']],'units',()=>{runs();choose(sel,true);});radio('#hand',[['keys','Keys'],['mouse','Mouse']],'hand');
   const eras=pl.eras||[];if(eras.length){radio('#era',eras.map(e=>[e.id,e.name]),'era',v=>setEra(v));$('#era').hidden=eras.length<2;}$('#night').onclick=()=>night();
   for(const b of $$('#day .open'))b.onclick=()=>tray(b);
   const h=$('#hour');h.oninput=()=>{G.look.hour=S.hour=+h.value;put('hour',S.hour);put('auto',false);mark();};$('#auto').onchange=e=>{put('auto',e.target.checked);const on=sel>=0?sel:S.spotRun;if(S.auto&&on>=0)G.look.hour=S.hour=G.best(on).t;mark();};
@@ -131,7 +200,7 @@ let flyPad=null;const skip=()=>{if(state==='fly'&&V?.fl)V.fl.fast=true;};
 function landed(){document.body.classList.remove('flying','menu');kept=null;V.k=0;V.pick=null;V.v++;V.layout();$('#skip').hidden=true;if(V.resuming){V.resuming=false;state='play';return;}if(S.lift&&sel<0)liftKey(G);go();}
 function resume(){if(!kept)return play();if(V){if(state==='fly')return;G.view=kept;G.idle(0,true);apply();fly(true);return;}state='play';G.view=kept;apply();show();}
 // everything about the run stays as it was, so you can carry on. On the 3D map the eye rises out of the head to look down on where you are
-function pause(end){if(!skiing()&&state!=='photo')return;state='pause';kept=G.view==='orbit'?'eyes':G.view;keys={};mk={};padPrev=null;document.body.classList.add('menu');document.body.classList.remove('shooting');try{document.exitPointerLock();}catch{}$('#back').hidden=!!end;$('#stat').textContent=stats();const pk=G.place.runs[sel];$('#go').textContent=pk?`Ski ${pk.name} again`:'Ski from here again';(end?$('#go'):$('#back')).focus();$('#hour').value=G.look.hour;mark();
+function pause(end){if(!skiing()&&state!=='photo')return;state='pause';showQ();kept=G.view==='orbit'?'eyes':G.view;keys={};mk={};padPrev=null;document.body.classList.add('menu');document.body.classList.remove('shooting');try{document.exitPointerLock();}catch{}$('#back').hidden=!!end;$('#stat').textContent=stats();const pk=G.place.runs[sel];$('#go').textContent=pk?`Ski ${pk.name} again`:'Ski from here again';(end?$('#go'):$('#back')).focus();$('#hour').value=G.look.hour;mark();
   if(V){mapArea();const[x,z]=G.at||[G.s.x[0],G.s.x[2]];V.you=[x,z];V.pick=null;V.sel=sel>=0?sel:S.spotRun;V.k=0;V.up({...G.cam,fov:G.R.look.fov},{x,z,yaw:G.camYaw??G.s.yaw,pitch:.8,dist:700});}}
 // what the run so far adds up to, once there is anything to tell
 const stats=()=>{const s=G.s,m=Math.floor(G.runT/60);if(G.top-G.low<3)return'';return `Down ${fmt.h(G.top-G.low)} in ${m<1?'under a minute':m===1?'1 minute':m+' minutes'}. Fastest ${fmt.v(s.top)} ${fmt.vu()}.`;};
@@ -200,9 +269,10 @@ function input(dt){const i={steer:0,brake:0,tuck:0,jump:0,push:0},v=G.s.speed;le
   let rt=0,jolt=0,hum=false;function rumble(p,dt){jolt=Math.max(0,jolt-dt*3);const a=p.vibrationActuator;if(!a||!S.buzz||(rt-=dt)>0)return;rt=.1;const b=G.doll?[0,0]:G.s.buzz,s=Math.min(1,Math.max(b[0],jolt)),w=Math.min(1,b[1]);
     if(s+w<.02&&!hum)return;hum=s+w>=.02;try{a.playEffect('dual-rumble',{startDelay:0,duration:130,strongMagnitude:s,weakMagnitude:w})?.catch?.(()=>{});}catch{}}
 // ---------- every frame
-function tick(now){if(state==='lost')return;requestAnimationFrame(tick);const real=now-last,dt=Math.min(.05,real/1000||.016);last=now;if(document.hidden)return;
-  // Auto picks its level while the menu is up and never changes it while you ski
-  if(S.q==='auto'&&state!=='photo'&&real<400&&real>0){met.ms+=real;if(++met.n===70){const a=met.ms/met.n;met.slow=a>26;if(state==='menu'&&met.slow&&auto!=='light'){auto=auto==='high'?'medium':'light';size();}met.n=0;met.ms=0;}}
+function tick(now){if(state==='lost')return;requestAnimationFrame(tick);const started=performance.now(),real=now-last,dt=Math.min(.05,real/1000||.016);last=now;if(document.hidden)return;
+  // Automatic fits the picture while you ski (js/power.js). The old picture picks its level while the menu is up and never changes it while you ski
+  if(!OLD)fitTick(real);
+  else if(S.q==='auto'&&state!=='photo'&&real<400&&real>0){met.ms+=real;if(++met.n===70){const a=met.ms/met.n;met.slow=a>26;if(state==='menu'&&met.slow&&auto!=='light'){auto=auto==='high'?'medium':'light';size();}met.n=0;met.ms=0;}}
   if(S.fast&&state==='play'){G.look.hour=(G.look.hour+dt/60)%24;S.hour=G.look.hour;}
   const onMap=V&&(state==='menu'||state==='pause'||state==='fly');
   if(state==='menu'){if(V){mapSteer(dt);V.update(dt);}else G.orbit[0]=-G.s.yaw+.5+Math.sin(now*.00012)*.22;G.idle(dt);}
@@ -210,7 +280,7 @@ function tick(now){if(state==='lost')return;requestAnimationFrame(tick);const re
   else if(state==='play'){look.t+=dt;if(look.t>1.6&&G.s.speed>3&&S.mode!=='ride'){const k=Math.exp(-dt*1.6);G.gaze[0]*=k;G.gaze[1]*=k;}G.step(dt,input(dt));events();}
   else if(state==='ready'){G.idle(dt);const p=[...(navigator.getGamepads?.()||[])].find(x=>x&&x.connected),now=p?p.buttons.map(b=>b.pressed).concat(p.axes.map(x=>Math.abs(x)>.35)):[];if(readyPad&&now.some((x,i)=>x&&!readyPad[i]))setOff();readyPad=now;}
   else if(state==='photo'||state==='pause'){if(V&&state==='pause'){mapSteer(dt);if(!V.fl)V.update(dt);}G.idle(state==='photo'?0:dt,true);}
-  if(state!=='lost'){if(onMap)drawMap(dt);else G.draw(dt);if(!drawn){drawn=true;performance.mark('ski:first-frame');}}if(shot){shot=false;save();}sound.frame(dt,G,state!=='play');hud(dt);liftHintFrame(dt);}
+  if(state!=='lost'){if(onMap)drawMap(dt);else{G.draw(dt);sample(started,real);}if(!drawn){drawn=true;performance.mark('ski:first-frame');}}if(shot){shot=false;save();}sound.frame(dt,G,state!=='play');hud(dt);liftHintFrame(dt);}
 // the picture through the map's eye, or through the eye of a flight between the map and the skier
 function drawMap(dt){let cam=V.cam,fov=V.fov;if(V.fl){const c=V.flight(dt,{...G.cam,fov:G.R.look.fov});cam=c;fov=c.fov;if(state==='fly')G.body.full=(V.fl?.near??0)>.9;if(c.done&&state==='fly')landed();}
   const keep=G.cam;G.cam=cam;G.R.look.fov=fov;G.draw(dt);G.cam=keep;V.layout();}

@@ -7,7 +7,7 @@ import {Fn,uniform,float,vec2,vec3,vec4,instanceIndex,positionGeometry,cameraPos
   mix,dot,length,normalize,max,min,pow,fract,sin,cos,mod,select,smoothstep} from 'three/tsl';
 import {ss} from './shared.js';
 
-const COUNT={light:3000,medium:6000,high:11000},BOX=[7,22,64],SHARE=[.30,.68];   // flakes for each quality; the three boxes, and where each begins in the list
+const BOX=[7,22,64],SHARE=[.30,.68];   // the three boxes of flakes, and where each begins in the list (how many flakes: the level's q.flakes)
 
 export default class Snowfall{
   static id='snowfall';
@@ -36,7 +36,7 @@ export default class Snowfall{
       return select(a.w.lessThan(.3),vec4(2,2,2,1),vec4(a.xy.add(off.mul(a.w)),a.z,a.w));})();
     m.colorNode=Fn(()=>{const r=dot(vUV,vUV),k=max(float(1).sub(r),0),al=vCol.w.mul(k.mul(k)).mul(.92);return vec4(vCol.rgb.mul(al),al);})();
     const mesh=this.mesh=new THREE.Mesh(g,m);mesh.name='falling snow';mesh.frustumCulled=false;mesh.renderOrder=stage.ORDER.snowfall;mesh.visible=false;stage.add(this,mesh);this.quality(stage.q);}
-  quality(q){this.n=COUNT[q.name]||COUNT.high;this.uN.value=this.n;}
+  quality(q){this.n=q.flakes;this.uN.value=this.n;}
   // the game calls this every step, as it did today's Flakes: where the eye is, how it moves, the wind, how much snow falls
   step(dt,cam,vel,w,amt){const v=[w[0]*.8,-1.0-.02*Math.hypot(w[0],w[2]),w[2]*.8],P=BOX[0]*BOX[1]*BOX[2];for(let i=0;i<3;i++)this.fall[i]=(this.fall[i]+v[i]*dt)%P;
     this.cam=cam;this.vel=vel||[0,0,0];this.v=v;this.amt=amt;}

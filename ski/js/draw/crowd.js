@@ -21,13 +21,13 @@ export default class Crowd{
     this.tLook=dataTex(L.data,L.slots,NLOOK,THREE.RGBAFormat,THREE.FloatType,{near:1,name:'looks'});
     const near=figure(style,LODS[0].detail,B.mirror),mid=figure(style,LODS[1].detail,B.mirror),far=boxes(mid);this.figs=[near,mid,far];this.top=this.height(near,B,POSES[0].base+POSES[0].nb-1);
     // what each person passes to the graphics chip, six sets of four numbers in one buffer (WebGPU allows only eight buffers to a draw)
-    this.lod=LODS.map((o,k)=>{const geo=o.bill?this.quad():this.geometry(this.figs[k]),ib=new THREE.InstancedInterleavedBuffer(new Float32Array(CAP*NI),NI);ib.setUsage(THREE.DynamicDrawUsage);
+    this.lod=LODS.map((o,k)=>{const geo=o.bill?this.quad():this.geometry(this.figs[k]),ib=new THREE.InstancedInterleavedBuffer(new Float32Array(CAP*NI),NI);ib.setUsage(THREE.StreamDrawUsage);
       IN.forEach((n,i)=>geo.setAttribute(n,new THREE.InterleavedBufferAttribute(ib,4,i*4)));const A=ib.array;
       geo.instanceCount=0;geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e9);const mat=o.bill?this.flatMaterial():this.material(o,k),m=new THREE.Mesh(geo,mat);m.name='people '+(o.bill?'far':k);m.frustumCulled=false;
       stage.add(this,m,{shadow:!!o.shadow});const L={o,geo,A,ib,mat,m,n:0,extra:[]};
       // the shadow of the middle figures, from their boxes: the same people, the same buffer
       if(o.shadowBoxes){const sg=this.geometry(this.figs[2]);IN.forEach((n,i)=>sg.setAttribute(n,new THREE.InterleavedBufferAttribute(ib,4,i*4)));sg.instanceCount=0;sg.boundingSphere=geo.boundingSphere;
-        const sm=new THREE.MeshBasicNodeMaterial();sm.name='people shadow';sm.positionNode=this.place(true).pos;const s=new THREE.Mesh(sg,sm);s.name='people '+k+' shadow';s.frustumCulled=false;stage.add(this,s,{shadow:'only'});L.extra.push({geo:sg,mat:sm,m:s});}
+        const sm=new THREE.MeshBasicNodeMaterial();sm.name='people shadow';sm.positionNode=this.grounded(this.place(true).pos);const s=new THREE.Mesh(sg,sm);s.name='people '+k+' shadow';s.frustumCulled=false;stage.add(this,s,{shadow:'only'});L.extra.push({geo:sg,mat:sm,m:s});}
       return L;});
     // drawn once while loading, with nobody, so every level is compiled before anyone shows; the first frame with nobody hides them all
     this.tmp=new Float32Array(6);this.I={};this.shown=true;}
@@ -58,11 +58,13 @@ export default class Crowd{
       // tilted forward (about x, the nose down for a positive swing) and to the side (about z, tipping right), as a chair swings; 0 for everyone not seated
       const cf=cos(E.x),sf=sin(E.x),cs=cos(E.y),sn=sin(E.y),tilt=u=>{const a=vec3(u.x,u.y.mul(cf).add(u.z.mul(sf)),u.z.mul(cf).sub(u.y.mul(sf)));return vec3(a.x.mul(cs).add(a.y.mul(sn)),a.y.mul(cs).sub(a.x.mul(sn)),a.z);};
       normalLocal.assign(normalize(turn(tilt(nn))));return turn(tilt(p.mul(s))).add(A.xyz);})()};}
+  // a rider whose chair casts no shadow (lifts cast none at this level) casts none either, so no skis hang alone in the snow
+  grounded(pos){return select(attribute('iF','vec4').w.greaterThan(.5),vec3(0,-1e5,0),pos);}
   // the dither that hands one level over to the next: the same pixels kept by one and dropped by the other, the same each frame
   cut(){const Dq=attribute('iD','vec4'),sc=screenCoordinate.xy,d=fract(float(52.9829189).mul(fract(dot(sc,vec2(.06711056,.00583715))))),e=fract(float(52.9829189).mul(fract(dot(sc.add(vec2(5.3,1.7)),vec2(.06711056,.00583715)))));
     If(d.lessThan(Dq.x).or(d.greaterThanEqual(Dq.y)).or(e.greaterThanEqual(Dq.z)),()=>{Discard();});}
   // lit as the player's own body is lit: the day's light, the sun's reach, the air; close up, the cloth as well
-  material(o,k){const L=this.stage.light,S=this.stage.shared,tL=this.tLook,m=new THREE.MeshBasicNodeMaterial();m.name='people '+k;const P=this.place(!!o.one);m.positionNode=P.pos;
+  material(o,k){const L=this.stage.light,S=this.stage.shared,tL=this.tLook,m=new THREE.MeshBasicNodeMaterial();m.name='people '+k;const P=this.place(!!o.one);m.positionNode=P.pos;if(o.shadow)m.castShadowPositionNode=this.grounded(P.pos);
     m.colorNode=Fn(()=>{this.cut();const c=attribute('aCol','vec4'),b=attribute('aB','vec4'),look=attribute('iC','vec4').w,slot=int(b.y),pc=textureLoad(tL,ivec2(max(slot.sub(1),0),int(look))),use=slot.greaterThan(0).and(pc.w.greaterThan(.5));
       const alb0=select(use,pc.rgb,c.rgb).mul(b.w).toVar(),gl0=c.w,cloth=step(gl0,.35),vP=positionWorld.sub(cameraPosition).toVar(),dist=length(vP).toVar(),V=vP.negate().div(dist).toVar();
       const N=normalize(normalWorld).toVar();let alb=alb0,gl=gl0,sheen=cloth.mul(.2);if(o.fab){const F=fabric(S,N,gl0,cloth);N.assign(F.N);alb=alb0.mul(F.m).mul(F.tint);gl=F.gl;sheen=F.sheen;}
@@ -92,7 +94,7 @@ export default class Crowd{
       // And how the snow slopes across them, so both skis lie on it
       let hy=0,hp=0,br=0,sx=0;if(d<EDGE[1]+FADE[1]){const I=idle(f.t,(D[o+8]|0)*131+i*7,this.I),q=GAZE[pose]??0;hy=I.yaw*q;hp=I.pitch*q;br=I.breath;
         if(pose===0)standRows(I,D[o+4],tmp);else rows(pose,D[o+7],D[o+5],D[o+4],tmp);
-        if(g&&!seat){const yw=D[o+3],rx=Math.cos(yw)*.6,rz=Math.sin(yw)*.6;sx=Math.max(-.8,Math.min(.8,(g.height(x+rx,z+rz)-g.height(x-rx,z-rz))/1.2));}}
+        if(g&&!seat&&(d<25||this.stage.q.slow<2)){const yw=D[o+3],rx=Math.cos(yw)*.6,rz=Math.sin(yw)*.6;sx=Math.max(-.8,Math.min(.8,(g.height(x+rx,z+rz)-g.height(x-rx,z-rz))/1.2));}}
       else rows(pose,D[o+7],D[o+5],D[o+4],tmp);
       const sz=pose===6?Math.tan(Math.max(-.8,Math.min(.8,D[o+4]))):0;
       // how much of this person each level draws: a share of the pixels, the same ones each frame, handed over across each edge
@@ -103,7 +105,7 @@ export default class Crowd{
         if(L.o.bill){const F=FLAT[pose]||FLAT[0];A[j+4]=F[0]*sc;A[j+5]=F[1]*sc;A[j+6]=F[2]*sc;A[j+7]=0;A[j+8]=0;A[j+9]=0;}
         else{A[j+4]=tmp[0];A[j+5]=tmp[1];A[j+6]=tmp[2];A[j+7]=tmp[3];A[j+8]=tmp[4];A[j+9]=tmp[5];}
         A[j+10]=sc;A[j+11]=look;A[j+12]=k?1-a:0;A[j+13]=k<EDGE.length?1-b:1;A[j+14]=solid;A[j+15]=code;
-        A[j+16]=seat?D[o+4]:0;A[j+17]=seat?D[o+5]:0;A[j+18]=k<2?sx:0;A[j+19]=sz;A[j+20]=hy;A[j+21]=hp;A[j+22]=br;A[j+23]=0;}}
+        A[j+16]=seat?D[o+4]:0;A[j+17]=seat?D[o+5]:0;A[j+18]=k<2?sx:0;A[j+19]=sz;A[j+20]=hy;A[j+21]=hp;A[j+22]=br;A[j+23]=seat&&!this.stage.q.casts?1:0;}}
     for(const L of K){L.geo.instanceCount=L.n;for(const e of L.extra)e.geo.instanceCount=L.n;if(L.n){L.ib.clearUpdateRanges();L.ib.addUpdateRange(0,L.n*NI);L.ib.needsUpdate=true;}}}
   dispose(){for(const l of this.lod){l.geo.dispose();l.mat.dispose();for(const e of l.extra){e.geo.dispose();e.mat.dispose();}}this.tPose.dispose();this.tLook.dispose();}
 }

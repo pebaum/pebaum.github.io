@@ -30,11 +30,10 @@ const NV=VARIANTS.length;
 // which kinds grow how far below the tree line, in metres: shares of mountain hemlock, silver fir, subalpine fir, yellow-cedar, western hemlock
 const ZONES=[[-80,[.42,.02,.56,0,0]],[60,[.52,.08,.3,.1,0]],[220,[.55,.2,.08,.17,0]],[420,[.45,.33,.02,.17,.03]],[650,[.18,.5,0,.14,.18]],[1000,[.05,.45,0,.1,.4]]];
 
-// distances of our own, by the quality row's name: the close shape melts into the middle one between morph[0] and [1]. A tree's picture takes over
+// distances of our own, in the level's q.trees (stage.js): the close shape melts into the middle one between morph[0] and [1]. A tree's picture takes over
 // from its middle shape from imp[0] times its height (at least imp[1], at most imp[2] metres): there its picture is about as sharp as the screen.
 // Pictures out to far (fading from far*.72); shadow copies within shadow of the shadow box's middle. Only trees inside the ski area (and MARGIN
 // metres past its edge) ever take the close shape: the rest are never near enough
-const DIST={light:{morph:[5,9],imp:[3.6,34,100],far:1000,shadow:70},medium:{morph:[6,11],imp:[4.4,42,130],far:1700,shadow:85},high:{morph:[7,14],imp:[5.2,50,160],far:2300,shadow:95}};
 const MARGIN=25;
 // where a tree's picture starts to show, and where its middle shape is gone
 const handover=(s,D)=>{const a=Math.min(D.imp[2],Math.max(D.imp[1],s*D.imp[0]));return[a,a*1.3+8];};
@@ -217,7 +216,7 @@ const hashJS=(x,z,k)=>{const s=Math.sin(x*12.9898+z*78.233+k*37.719)*43758.5453;
 
 export default class Trees{
   static id='trees';
-  constructor(stage){this.stage=stage;this.T=null;this.D=DIST[stage.q.name]||DIST.high;this.heavy=this.loadNow();
+  constructor(stage){this.stage=stage;this.T=null;this.D=stage.q.trees;this.heavy=this.loadNow();
     this.eye=uniform(new THREE.Vector3());this.morph=[uniform(new THREE.Vector2()),uniform(new THREE.Vector2(1e7,2e7))];this.imp=uniform(new THREE.Vector4());
     this.clear=uniform(1.9);this.to=uniform(new THREE.Vector4(0,0,1,0));this.cut=uniform(.02);this.wind=uniform(new THREE.Vector4());
     this.boxR=Array.from({length:NV},()=>new THREE.Vector4(.2,.58,0,0));this.box=uniformArray(this.boxR,'vec4');this.pxk=uniform(.0013);
@@ -235,7 +234,7 @@ export default class Trees{
         const old=V[key],g=new THREE.InstancedBufferGeometry();
         for(const[k,a,n]of[['position',src.pos,3],['aCo',src.co,3],['normal',src.nor,3],['aD',src.dat,4],['aC',src.col,4]])g.setAttribute(k,new THREE.BufferAttribute(a,n));g.setIndex(new THREE.BufferAttribute(src.idx,1));
         const a=old?old.a:new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4),k=old?old.k:new THREE.InstancedBufferAttribute(new Uint8Array(cap*4),4,true);
-        if(!old){a.setUsage(THREE.DynamicDrawUsage);k.setUsage(THREE.DynamicDrawUsage);}
+        if(!old){a.setUsage(THREE.StreamDrawUsage);k.setUsage(THREE.StreamDrawUsage);}
         g.setAttribute('aT',a);g.setAttribute('aK',k);g.instanceCount=0;g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e9);
         if(old){old.mesh.geometry.dispose();old.mesh.geometry=g;old.g=g;old.n=0;continue;}
         const mesh=new THREE.Mesh(g,mat);mesh.frustumCulled=false;mesh.renderOrder=ORDER;mesh.name=`${name}: ${VARIANTS[i][0]} ${VARIANTS[i][1]} m`;st.add(this,mesh,{shadow});V[key]={mesh,g,a,k,n:0,cap};}}}
@@ -257,23 +256,25 @@ export default class Trees{
     const vP=varying(lod===1?Fn(()=>{const I=attribute('aT','vec4'),d=length(I.xyz.add(vec3(0,I.w.mul(.5),0)).sub(T.eye)),st=clamp(I.w.mul(T.imp.x),T.imp.y,T.imp.z),en=st.mul(1.3).add(8);return ss(en,st.add(en).mul(.5),d);})():float(1),'vTP');
     m.receivedShadowPositionNode=positionWorld.add(normalize(vN).mul(select(frontFacing,.06,-.06)));
     m.colorNode=Fn(()=>{const pw=positionWorld,rel=pw.sub(cameraPosition).toVar(),dist=length(rel).toVar(),V=rel.negate().div(dist).toVar(),mt=vD.x,um=vD.z,vm=vD.w;
+      // without edge smoothing (solid) the thin parts, which would crawl, are drawn as mass or left out; simple: fewer reads of noise
+      const {solid,simple}=T.stage.q.trees,needle=solid?.43:.5,blur=solid?.5:0,ragged=solid?.6:1;
       const N=normalize(vN).mul(select(frontFacing,1,-1)).toVar(),fa=float(1e3).toVar(),alb=vec3(vC.xyz).toVar(),ao=vD.y.toVar(),snow=float(0).toVar(),wrap=float(.3).toVar(),glow=float(0).toVar();
       const fU=fwidth(um).toVar(),fV=fwidth(vm).toVar(),scol=vec3(.93,.945,.965).toVar(),ps=max(fU,fV).add(1e-5).toVar();       // ps: metres one pixel covers on this surface
       // noise, read once for every surface and outside the branches below (WebGPU wants textures read and slopes taken where every pixel goes the same way):
       // along the surface (g about 5 cm, r about 20 cm), fixed to the world (g about 9 cm), across the bark, and the wind's soft lumps, small, for the pillows
       const nS=texture(S.tNoise,vec2(um,vm).div(.8)).toVar(),nW=texture(S.tNoise,vec2(pw.x.add(pw.y.mul(.71)),pw.z.sub(pw.y.mul(.53))).div(1.5)).toVar();
-      const nB=texture(S.tNoise,vec2(vm.div(.36),um.div(7.2))).toVar(),lp=texture(S.tPil,pw.xz.div(.9).add(pw.y.mul(.31))).toVar(),lq=texture(S.tPil,pw.zx.div(.27).add(pw.y.mul(.7))).toVar(),out=normalize(vO.add(vec3(1e-4,0,0))).toVar();
+      const nB=simple?vec4(.5):texture(S.tNoise,vec2(vm.div(.36),um.div(7.2))).toVar(),lp=simple?vec4(0):texture(S.tPil,pw.xz.div(.9).add(pw.y.mul(.31))).toVar(),lq=simple?vec4(0):texture(S.tPil,pw.zx.div(.27).add(pw.y.mul(.7))).toVar(),out=normalize(vO.add(vec3(1e-4,0,0))).toVar();
       // the needles' picture: which strip of the spray this is, its picture, the place in it, and how fine the picture is drawn here
       const hw=max(vC.w,.02).toVar(),av=abs(vm).toVar(),qs=um.sub(av.mul(COT)).div(WST).toVar(),sk=floor(qs).toVar(),tv=qs.sub(sk),tu=av.div(hw).mul(1.02).toVar();
       const pic=T.leaf.element(vV).w.mul(6).add(floor(hash12(vec2(sk,select(vm.greaterThan(0),1.7,3.1))).mul(5.999))).toVar(),pc=pic.mod(SC),pr=floor(pic.div(SC));
       const uvA=vec2(pc.add(clamp(tu,0,1).mul((SW-2)/SW)).add(1/SW).div(SC),pr.add(mix(tv,tv.oneMinus(),step(.5,hash12(vec2(sk.add(.37),pic)))).mul((SH-2)/SH)).add(1/SH).div(SR));
-      const lod=log2(max(max(fV.div(hw).mul(SW),fU.add(fV.mul(COT)).div(WST).mul(SH)),1e-3)).toVar(),sp=texture(T.atlas,uvA).level(clamp(lod,0,6)).toVar(),fsp=max(fwidth(sp.x),.01).toVar();
+      const lod=log2(max(max(fV.div(hw).mul(SW),fU.add(fV.mul(COT)).div(WST).mul(SH)),1e-3)).add(blur).toVar(),sp=texture(T.atlas,uvA).level(clamp(lod,0,6)).toVar(),fsp=max(fwidth(sp.x),.01).toVar();
       // how much of the branches is there: close to the eye they thin away, needle by needle, so they never fill the view; around a fallen
       // skier the eye looks at, too; and the middle shape thins away behind its picture as that takes over. Smooth, and never a pattern on the screen
       const tw=clamp(dot(rel,T.to.xyz).div(max(dot(T.to.xyz,T.to.xyz),1e-4)),0,.93),dTo=length(rel.sub(T.to.xyz.mul(tw)));
       const pres=min(ss(T.clear.mul(.5),T.clear,dist),mix(1,ss(.6,1.5,dTo),T.to.w)).mul(vP).toVar();
       // the snow's ragged outline, as a field
-      const xs=float(.73).sub(av.add(nS.g.sub(.5).mul(.5)).add(nW.g.sub(.5).mul(.3))).toVar(),fxs=fwidth(xs).toVar(),fH=max(fwidth(vH),1e-5).toVar();
+      const xs=float(.73).sub(av.add(nS.g.sub(.5).mul(.5*ragged)).add(nW.g.sub(.5).mul(.3*ragged))).toVar(),fxs=fwidth(xs).toVar(),fH=max(fwidth(vH),1e-5).toVar();
       If(mt.lessThan(.5),()=>{ // bark: plates split by deep furrows that wander up the trunk, cracked across, with crusts of lichen
         const k=ss(.012,.1,ps).toVar(),q=vm.div(.042).add(nB.r.mul(4.4)).toVar(),ridge=abs(fract(q).sub(.5)).mul(2);
         const plate=ss(.93,.72,ridge),crack=ss(.93,.985,fract(um.div(.13).add(nB.g.mul(1.4)))),bump=fract(q).sub(.5).mul(plate.oneMinus()).toVar();
@@ -282,7 +283,7 @@ export default class Trees{
         N.assign(normalize(N.add(cross(vec3(0,1,0),N).mul(bump.mul(1.4).mul(k.oneMinus())))));ao.mulAssign(mix(plate.mul(.35).add(.65),1,k));wrap.assign(.2);
         fa.assign(vP.mul(1.3).sub(.25).sub(vH).div(fH));If(dist.lessThan(.3),()=>{fa.assign(-1e3);});
       }).ElseIf(mt.lessThan(1.5),()=>{ // needles: the picture, kept as dense as it is when it is drawn small (each smaller picture is an average); far off, one mass with a ragged edge
-        const fN=sp.x.sub(mix(1.12,.5,pres)).div(fsp);
+        const fN=sp.x.sub(mix(1.12,needle,pres)).div(fsp);
         fa.assign(fN);If(tu.greaterThan(1.02),()=>{fa.assign(-1e3);});
         // the leader: a narrow spike of short twigs, ragged at its edge
         If(mt.greaterThan(1.1),()=>{fa.assign(hw.mul(hash12(vec2(floor(um.div(.06)),select(vm.greaterThan(0),1,2))).mul(.45).add(.5)).mul(pres).sub(av).div(ps));});
@@ -299,9 +300,11 @@ export default class Trees{
         fa.assign(xs.sub(cut).sub(pres.oneMinus().mul(.9)).div(max(fxs,1e-4)));snow.assign(ss(cut.sub(soft).add(.02),soft,xs));
         alb.assign(T.leaf.element(vV).xyz.mul(nS.g.mul(.4).add(.75)));
       }).ElseIf(mt.lessThan(3.5),()=>{ // old man's beard: hanging strands, and further off the tuft they make
+        if(solid){fa.assign(-1e3);return;}
         const x=vm.add(sin(um.mul(31).add(vm.mul(420))).mul(.004)).div(.007).toVar(),j=hash12(vec2(floor(x),4.2)),len=vC.w.mul(j.mul(j).mul(.85).add(.15)).mul(pres),fS=float(.12).sub(abs(fract(x).sub(.5))).sub(um.div(len).mul(.08)).div(max(fV.div(.007),1e-3)).sub(select(j.lessThan(.35),1e3,0)),fT=nS.g.sub(um.div(vC.w).mul(.6)).sub(.3).div(.06);
         fa.assign(min(mix(fS,fT,ss(.002,.008,ps)),len.sub(um).div(max(fU,1e-4))));glow.assign(.8);wrap.assign(.6);
       }).Else(()=>{ // dead twigs: a fan of bare grey sticks, thinning to their tips
+        if(solid){fa.assign(-1e3);return;}
         const j=fract(atan(vm,um.add(.02)).mul(9.5)),d=abs(j.sub(.5)).div(9.5).mul(um.add(.02)),r=um.div(max(vC.w,.05)).oneMinus().mul(.004).add(.0015).mul(pres);
         fa.assign(min(r.sub(d).div(max(fV,1e-4)),vC.w.mul(.95).sub(um).div(max(fU,1e-4))));});
       // none, half or all of the pixel's samples: shares in between made layered needles flicker on the laptop's chip
@@ -370,7 +373,7 @@ export default class Trees{
       return vec4(min(L.air(col,rel,dist),vec3(6)),cv.mul(vF.w));})();
     return m;}
   pictures(){const g=new THREE.InstancedBufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0]),3));g.setIndex([0,1,2,0,2,3]);
-    this.ia=new THREE.InstancedBufferAttribute(new Float32Array(CAP[3]*4),4);this.ik=new THREE.InstancedBufferAttribute(new Uint8Array(CAP[3]*4),4,true);this.ia.setUsage(THREE.DynamicDrawUsage);this.ik.setUsage(THREE.DynamicDrawUsage);
+    this.ia=new THREE.InstancedBufferAttribute(new Float32Array(CAP[3]*4),4);this.ik=new THREE.InstancedBufferAttribute(new Uint8Array(CAP[3]*4),4,true);
     g.setAttribute('aT',this.ia);g.setAttribute('aK',this.ik);g.instanceCount=0;g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e9);
     const mesh=this.imesh=new THREE.Mesh(g,this.impMat);mesh.frustumCulled=false;mesh.name='tree pictures';this.stage.add(this,mesh);}
   // ---- the forest as data: every tree sorted into squares of 64 m, with its kind, turn and width, and its foot on the snow
@@ -400,7 +403,7 @@ export default class Trees{
   era(place){this.T=place.ground.trees;this.prepare();}
   // the old way an era hands over its forest
   swap(T){this.T=T;this.prepare();}
-  quality(q){const D=this.D=DIST[q.name]||DIST.high;this.morph[0].value.set(D.morph[0],D.morph[1]);this.imp.value.set(D.imp[0],D.imp[1],D.imp[2],D.far);this.cut.value=q.msaa?.02:.5;this.lastFar=null;}
+  quality(q){const D=this.D=q.trees;this.morph[0].value.set(D.morph[0],D.morph[1]);this.imp.value.set(D.imp[0],D.imp[1],D.imp[2],D.far);this.cut.value=q.msaa?.02:.5;for(const m of this.mat)m.alphaToCoverage=!!q.msaa;this.lastFar=null;}
   // ---- every frame: which trees are drawn whole, which as pictures, which cast shadows
   frame(f){const D=this.D,c=f.cam.p,X=f.X||{},E=f.E;this.eye.value.set(c[0],c[1],c[2]);this.clear.value=X.clear||1.9;const to=X.to;
     if(to)this.to.value.set(to[0]-c[0],to[1]-c[1],to[2]-c[2],1);else this.to.value.set(0,0,1,0);
@@ -409,16 +412,20 @@ export default class Trees{
     this.stage.shared.treeFar.value=D.far;
     for(const V of this.v){V.m0.n=0;V.m1.n=0;V.ms.n=0;}
     if(this.TD){this.near(f);this.far(f);}
-    for(const V of this.v)for(const B of[V.m0,V.m1,V.ms]){B.g.instanceCount=B.n;if(B.n)for(const a of[B.a,B.k]){a.clearUpdateRanges();a.addUpdateRange(0,B.n*4);a.needsUpdate=true;}}}
+    // a list with no trees isn't drawn at all (off the eye's layer, or the shadow maps'), save the first kind's, which keeps the shaders compiled
+    const L=this.stage.LAYER;for(let i=0;i<NV;i++)for(const B of[this.v[i].m0,this.v[i].m1,this.v[i].ms]){B.g.instanceCount=B.n;B.mesh.layers[B.n||!i?'enable':'disable'](B===this.v[i].ms?L.shadow:L.see);
+      if(B.n)for(const a of[B.a,B.k]){a.clearUpdateRanges();a.addUpdateRange(0,B.n*4);a.needsUpdate=true;}}}
   near(f){const D=this.D,TD=this.TD,TK=this.TK,IN=this.IN,cs=this.cs,cy=this.cy,W=this.W,H=W*32,c=f.cam.p,P=f.planes,L=this.stage.light,bx=L.box.value,R=handover(1e3,D)[1]+2,RS=D.shadow;
     const put=(B,p)=>{if(B.n>=B.cap)return;const o=B.n*4,q=p*4;B.a.array[o]=TD[q];B.a.array[o+1]=TD[q+1];B.a.array[o+2]=TD[q+2];B.a.array[o+3]=TD[q+3];B.k.array[o]=TK[q];B.k.array[o+1]=TK[q+1];B.k.array[o+2]=TK[q+2];B.k.array[o+3]=TK[q+3];B.n++;};
+    // a tree can cast into the sun's box only if, seen along the sun, some of it falls within the box's sides
+    const lx=L.bx.value,ly=L.by.value,half=f.q.shadow?L.B:L.B2,casts=(x,y,z,s)=>{const dx=x-bx.x,dz=z-bx.z,r=half+s*.25+1,b=dx*ly.x+(y-bx.y)*ly.y+dz*ly.z,t=b+s*ly.y;return Math.abs(dx*lx.x+dz*lx.z)<r&&Math.max(b,t)>-r&&Math.min(b,t)<r;};
     const seen=(x,y,z,r)=>{for(const p of P)if(p[0]*(x-c[0])+p[1]*(y-c[1])+p[2]*(z-c[2])<-r)return false;return true;};
     const x0=Math.min(c[0]-R,bx.x-RS),x1=Math.max(c[0]+R,bx.x+RS),z0=Math.min(c[2]-R,bx.z-RS),z1=Math.max(c[2]+R,bx.z+RS);
     const i0=Math.max(0,Math.floor((x0+H)/64)),i1=Math.min(W-1,Math.floor((x1+H)/64)),j0=Math.max(0,Math.floor((z0+H)/64)),j1=Math.min(W-1,Math.floor((z1+H)/64));
     for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){const k=j*W+i,a=cs[k],b=cs[k+1];if(a===b)continue;const cx=i*64-H+32,cz=j*64-H+32;
       const dc=Math.hypot(cx-c[0],cz-c[2]),ds=Math.hypot(cx-bx.x,cz-bx.z),view=dc<R+46&&seen(cx,(cy[k*2]+cy[k*2+1])/2,cz,46+(cy[k*2+1]-cy[k*2])/2),shade=ds<RS+46;if(!view&&!shade)continue;
       for(let p=a;p<b;p++){const q=p*4,x=TD[q],y=TD[q+1],z=TD[q+2],s=TD[q+3],V=this.v[TK[q+3]];
-        if(shade&&Math.hypot(x-bx.x,z-bx.z)<RS)put(V.ms,p);
+        if(shade&&Math.hypot(x-bx.x,z-bx.z)<RS&&casts(x,y,z,s))put(V.ms,p);
         if(!view)continue;const d=Math.hypot(x-c[0],y+s*.5-c[1],z-c[2]);if(d>handover(s,D)[1]+1||!seen(x,y+s*.5,z,s*.62))continue;
         if(d<D.morph[1]&&IN[p])put(V.m0,p);else put(V.m1,p);}}}
   // the pictures change slowly, so they are only gathered again after a real move or turn: far squares first, so nearer pictures lie over them

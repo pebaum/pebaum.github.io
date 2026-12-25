@@ -41,8 +41,9 @@ export class Light{
     this.svT=rt(1024,THREE.UnsignedByteType,'open sky');this.bT=[0,1,2].map(i=>rt(256,THREE.HalfFloatType,'light off the snow '+i));this.svKey='';
     this.sv=texture(this.svT.texture);this.bounce=texture(this.bT[2].texture);this.sums();this.bakers();
     this.nowMat=new THREE.NodeMaterial();this.nowMat.name='sun reach as it stands';this.nowMat.fragmentNode=Fn(()=>{const u=uv();return vec4(mix(this.reachA.sample(u).level(0).rg,this.reachB.sample(u).level(0).rg,this.reachK),this.sv.sample(u).level(0).r,this.bounce.sample(u).level(0).r);})();}
-  quality(q){const s=this.sun.shadow,c=s.camera,B=q.shadowBox;s.mapSize.set(q.shadow,q.shadow);c.left=c.bottom=-B;c.right=c.top=B;c.near=1;c.far=1200;c.updateProjectionMatrix();this.B=B;
-    const s2=this.sun2.shadow,c2=s2.camera,B2=this.B2=q.name==='light'?5:7,n2=q.name==='light'?1024:2048;s2.mapSize.set(n2,n2);c2.left=c2.bottom=-B2;c2.right=c2.top=B2;c2.near=520;c2.far=680;c2.updateProjectionMatrix();}
+  // the wide map (q.shadow) is drawn again every q.every frames, the close one (q.close) every frame; a level may leave either out
+  quality(q){const s=this.sun.shadow,c=s.camera,B=q.shadowBox||1,n=q.shadow||1;this.sun.castShadow=!!q.shadow;s.autoUpdate=false;s.mapSize.set(n,n);c.left=c.bottom=-B;c.right=c.top=B;c.near=1;c.far=1200;c.updateProjectionMatrix();this.B=B;
+    const s2=this.sun2.shadow,c2=s2.camera,B2=this.B2=q.close||1,n2=q.close?q.closeSize:1;this.sun2.castShadow=!!q.close;s2.mapSize.set(n2,n2);c2.left=c2.bottom=-B2;c2.right=c2.top=B2;c2.near=520;c2.far=680;c2.updateProjectionMatrix();this.drawn=null;}
   sums(){const L=this,S=this.S;
     // today's lit(): sun with a wrap round the edge, and the sky above, darker where the sun already falls. Plus the lamps where they shine
     // the pink light on high ground facing the sun just after it has set (and before it rises): the peaks glow while the valley is blue
@@ -91,10 +92,14 @@ export class Light{
     // how much sun reaches a spot at ground position p: the baked reach, and inside the shadow box the shadows of near things.
     // k: 0 for something at the forest floor (the forest's shade counts), 1 for something as tall as the trees
     // (each shadow map is read only where it counts: the close one inside its small box, the wide one round it, neither where no sun arrives anyway)
-    this.reachNear=Fn(([p,k])=>{const u=muv(p,S.map).toVar(),b=L.reachT.sample(u).level(0).rg.toVar(),lit=rim(p,S.map,250).mul(L.lit1).toVar(),o=mix(b.y,b.x,k).toVar();
-      If(lit.greaterThan(0).and(b.x.greaterThan(0)),()=>{const r=positionWorld.sub(L.box),w=ss(.40,.49,max(abs(dot(r,L.bx)),abs(dot(r,L.by))).div(L.bs).mul(.5)).oneMinus().mul(ss(560,480,abs(dot(r,L.sunD)))).toVar();
-        If(w.greaterThan(0),()=>{const r2=positionWorld.sub(L.box2),w2=ss(.38,.48,max(abs(dot(r2,L.bx)),abs(dot(r2,L.by))).div(L.bs2).mul(.5)).oneMinus().mul(ss(75,60,abs(dot(r2,L.sunD)))).toVar(),s=float(1).toVar();
-          If(w2.lessThan(1),()=>{s.assign(L.near);});If(w2.greaterThan(0),()=>{s.assign(mix(s,L.near2,w2));});o.assign(mix(o,b.x.mul(s),w));});});
+    this.reachNear=Fn(([p,k])=>{const u=muv(p,S.map).toVar(),b=L.reachT.sample(u).level(0).rg.toVar(),lit=rim(p,S.map,250).mul(L.lit1).toVar(),o=mix(b.y,b.x,k).toVar(),{shadow:wide,close}=L.stage.q;
+      If(lit.greaterThan(0).and(b.x.greaterThan(0)),()=>{
+        // the close map's weight at this pixel
+        const near=()=>{const r2=positionWorld.sub(L.box2);return ss(.38,.48,max(abs(dot(r2,L.bx)),abs(dot(r2,L.by))).div(L.bs2).mul(.5)).oneMinus().mul(ss(75,60,abs(dot(r2,L.sunD)))).toVar();};
+        if(!wide){const w2=near();If(w2.greaterThan(0),()=>{o.assign(mix(o,b.x.mul(L.near2),w2));});return;}
+        const r=positionWorld.sub(L.box),w=ss(.40,.49,max(abs(dot(r,L.bx)),abs(dot(r,L.by))).div(L.bs).mul(.5)).oneMinus().mul(ss(560,480,abs(dot(r,L.sunD)))).toVar();
+        If(w.greaterThan(0),()=>{const s=float(1).toVar();if(!close){s.assign(L.near);}else{const w2=near();
+          If(w2.lessThan(1),()=>{s.assign(L.near);});If(w2.greaterThan(0),()=>{s.assign(mix(s,L.near2,w2));});}o.assign(mix(o,b.x.mul(s),w));});});
       return mix(1,o,lit).mul(L.cloudShade(p));});
     // the baked reach alone, for things that don't take near shadows
     this.reach=Fn(([p,k])=>{const u=muv(p,S.map).toVar(),b=L.reachT.sample(u).level(0).rg;return mix(1,mix(b.y,b.x,k),rim(p,S.map,250).mul(L.lit1)).mul(L.cloudShade(p));});}
@@ -144,18 +149,23 @@ export class Light{
   reachBake(E){const k=E.trueSun.map(v=>v.toFixed(3)).join()+(E.moon?'m':'')+this.stage.place.ground.snow;if(k!==this.bkey){const first=!this.bkey;this.bkey=k;const b=this.bd||[9,0,0],d=E.sunD[0]*b[0]+E.sunD[1]*b[1]+E.sunD[2]*b[2];
       if(first||d<.99995){this.bd=E.sunD.slice();this.S.run(this.bakeMat,this.bake[1-this.bk]);this.S.run(this.farMat,this.farT);this.bk=1-this.bk;this.mixT=first||d<.9995?1:0;this.bounceDue=true;this.nowDue=true;}}
     this.mixT=Math.min(1,(this.mixT??1)+.05);const B=this.bake[this.bk].texture;const was=this.reachK.value;this.reachA.value=this.mixT>=1?B:this.bake[1-this.bk].texture;this.reachB.value=B;this.reachK.value=this.mixT;if(this.nowDue||was<1||this.mixT<1){this.nowDue=false;this.S.run(this.nowMat,this.now);}}
-  // the shadow box follows the eye a little ahead, in whole texels so its edges never crawl
-  follow(f){const sun=this.sun,z=f.E.sunD,c=f.cam.p,fw=f.cam.f,st=2*this.B/sun.shadow.mapSize.x,B=this.B;let x=[z[2],0,-z[0]];const l=Math.hypot(x[0],x[2])||1;x=[x[0]/l,0,x[2]/l];
-    const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]],fl=Math.hypot(fw[0],fw[2])||1,ctr=[c[0]+fw[0]/fl*B*.45,c[1],c[2]+fw[2]/fl*B*.45],d3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-    const a=Math.round(d3(ctr,x)/st)*st,b=Math.round(d3(ctr,y)/st)*st,d=d3(ctr,z),o=[x[0]*a+y[0]*b+z[0]*d,x[1]*a+y[1]*b+z[1]*d,x[2]*a+y[2]*b+z[2]*d];
-    sun.target.position.set(o[0],o[1],o[2]);sun.position.set(o[0]+z[0]*600,o[1]+z[1]*600,o[2]+z[2]*600);sun.shadow.camera.up.set(y[0],y[1],y[2]);sun.updateMatrixWorld();sun.target.updateMatrixWorld();
-    this.box.value.set(o[0],o[1],o[2]);this.bx.value.set(x[0],x[1],x[2]);this.by.value.set(y[0],y[1],y[2]);this.bs.value=B;
+  // the shadow box follows the eye a little ahead, in whole texels so its edges never crawl. The wide map is drawn again every q.every frames, and at
+  // once after a jump of the eye or a turn of the sun; its box, and the numbers that say where to read it, move only as it is drawn
+  follow(f){const sun=this.sun,q=this.stage.q,z=f.E.sunD,c=f.cam.p,fw=f.cam.f,B=this.B;let x=[z[2],0,-z[0]];const l=Math.hypot(x[0],x[2])||1;x=[x[0]/l,0,x[2]/l];
+    const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]],fl=Math.hypot(fw[0],fw[2])||1,d3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    if(q.shadow){const st=2*B/sun.shadow.mapSize.x,ctr=[c[0]+fw[0]/fl*B*.45,c[1],c[2]+fw[2]/fl*B*.45],D=this.drawn;
+      if(!D||++this.since>=q.every||Math.hypot(ctr[0]-D.c[0],ctr[1]-D.c[1],ctr[2]-D.c[2])>3||d3(z,D.z)<.99995){this.since=0;this.drawn={c:ctr,z:[z[0],z[1],z[2]]};
+        const a=Math.round(d3(ctr,x)/st)*st,b=Math.round(d3(ctr,y)/st)*st,d=d3(ctr,z),o=[x[0]*a+y[0]*b+z[0]*d,x[1]*a+y[1]*b+z[1]*d,x[2]*a+y[2]*b+z[2]*d];
+        sun.target.position.set(o[0],o[1],o[2]);sun.position.set(o[0]+z[0]*600,o[1]+z[1]*600,o[2]+z[2]*600);sun.shadow.camera.up.set(y[0],y[1],y[2]);sun.updateMatrixWorld();sun.target.updateMatrixWorld();sun.shadow.needsUpdate=true;
+        this.box.value.set(o[0],o[1],o[2]);this.bx.value.set(x[0],x[1],x[2]);this.by.value.set(y[0],y[1],y[2]);this.bs.value=B;}}
+    else{this.bx.value.set(x[0],x[1],x[2]);this.by.value.set(y[0],y[1],y[2]);}
     // the close box: centred a little ahead of the eye and below it, so the feet and the snow just ahead are inside; whole texels again
+    if(!q.close)return;
     const s2=this.sun2,B2=this.B2,st2=2*B2/s2.shadow.mapSize.x,c2=[c[0]+fw[0]/fl*B2*.3,c[1]-1.2,c[2]+fw[2]/fl*B2*.3],a2=Math.round(d3(c2,x)/st2)*st2,b2=Math.round(d3(c2,y)/st2)*st2,e2=d3(c2,z),o2=[x[0]*a2+y[0]*b2+z[0]*e2,x[1]*a2+y[1]*b2+z[1]*e2,x[2]*a2+y[2]*b2+z[2]*e2];
     s2.target.position.set(o2[0],o2[1],o2[2]);s2.position.set(o2[0]+z[0]*600,o2[1]+z[1]*600,o2[2]+z[2]*600);s2.shadow.camera.up.set(y[0],y[1],y[2]);s2.updateMatrixWorld();s2.target.updateMatrixWorld();
-    this.box2.value.set(o2[0],o2[1],o2[2]);this.bs2.value=B2;}
-  snow(){this.bkey='';}
-  era(){this.bkey='';}
+    this.box2.value.set(o2[0],o2[1],o2[2]);this.bs2.value=B2;if(!q.shadow)this.box.value.copy(this.box2.value);}   // the trees choose their shadow copies round this box
+  snow(){this.bkey='';this.drawn=null;}
+  era(){this.bkey='';this.drawn=null;}
   dispose(){this.tLamp.dispose();for(const t of[...this.bake,this.svT,...this.bT,this.now,this.farT])t.dispose();this.sun.dispose();this.sun2.dispose();this.atm.dispose();}
 }
 export default Light;

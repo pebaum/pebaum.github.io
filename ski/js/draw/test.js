@@ -22,6 +22,7 @@ export function attach(stage){
   const play=()=>{const g=G();g.step(DT,ZERO);g.events.length=0;g.draw(DT);};
   const objects=id=>stage.objects.get(id)||[];
   const kept=new Map();
+  let extra=0,hooked=false,inScene=false;
   const ids=()=>[...stage.objects.keys()];
   // timer results arrive only after three.js reads its queries back, which it does once a frame: keep asking until all are in
   const settle=async ps=>{const out=new Array(ps.length).fill(null);let left=ps.length;ps.forEach((p,i)=>Promise.resolve(p).then(v=>{out[i]=v;left--;},()=>{left--;}));for(let k=0;k<240&&left>0;k++){R.backend.resolveTimestamps();await next();}return out;};
@@ -43,7 +44,7 @@ export function attach(stage){
     hold(){if(S)S.raf.mode='hold';else held=true;},
     release(){if(S){S.raf.mode='pass';for(const[,cb]of S.raf.queue.splice(0))native(cb);}else{held=false;for(const cb of queue.splice(0))native(cb);}},
     // 2. a moment: run or spot, day, snow, film, quality, view. Everything that builds up over time starts again
-    setup(m={}){const g=G(),p=g.place,gr=p.ground;T.seed(m.seed??1);stage.offset[0]=stage.offset[1]=stage.offset[2]=0;
+    setup(m={}){const g=G(),p=g.place,gr=p.ground;T.seed(m.seed??1);stage.fit(1);stage.offset[0]=stage.offset[1]=stage.offset[2]=0;
       Object.assign(g,{t:0,slope:undefined,fovK:0,lean:0,vSm:null,back:0,doll:null,up:0,stood:0,fell:0,offS:undefined,off:undefined,lookT:undefined,fp_:null,ft:null,fy:undefined,camPitch:null,hide:false});
       g.gaze=[0,0];g.events.length=0;g.look.t=0;g.look.drift=0;stage.t=0;stage.look.flash=0;stage.trees.last=null;stage.light.bkey='';stage.light.mixT=1;g.tracks.wipe();g.spray.d.fill(0);
       // the people start again from their own seed on the lifts' clock: 'none', 'few', 'busy' or 'holiday' when the moment says, else as the menu chose
@@ -77,7 +78,7 @@ export function attach(stage){
       const all=[...out].map(([name,n])=>({name,...n})).sort((a,b)=>Math.max(b.vertex,b.fragment)-Math.max(a.vertex,a.fragment));return{limit:TEXTURES,over:all.filter(t=>t.vertex>TEXTURES||t.fragment>TEXTURES),all};},
     // 6. the body as drawn
     body(){const g=G(),c=stage.camera,sc=stage.light.sun.shadow.camera;return{eye:g.body.eye||null,camera:c.position.toArray(),firstPerson:!g.body.full,
-      parts:objects('body').map(o=>({name:o.name,matrix:o.matrixWorld.toArray(),positions:o.geometry?.attributes.position?.array||null,indices:o.geometry?.index?.array||null})),
+      parts:objects('body').filter(o=>!o.userData.proxy).map(o=>({name:o.name,matrix:o.matrixWorld.toArray(),positions:o.geometry?.attributes.position?.array||null,indices:o.geometry?.index?.array||null})),
       projections:[{name:'eye',near:c.near,far:c.far,fov:c.fov,aspect:c.aspect},{name:'sun shadow',near:sc.near,far:sc.far,left:sc.left,right:sc.right,top:sc.top,bottom:sc.bottom}]};},
     // 7. signal colours: parts that have them switch them on. Each part's number is its place in this list
     partIds:()=>ids(),
@@ -95,7 +96,9 @@ export function attach(stage){
     hole(x,z,r){stage.part.ground.hole.value.set(x||0,z||0,r||0,r?1:0);},
     offset(dx=0,dy=0,dz=0){stage.offset[0]=dx;stage.offset[1]=dy;stage.offset[2]=dz;},
     // 10. quality by name
-    quality(name){stage.level(name);stage.resize(stage.outW,stage.outH);return stage.q.name;},
+    quality(name){stage.level(name);stage.fit(1);stage.resize(stage.outW,stage.outH);return stage.q.name;},
+    // 14. as a weaker machine: the chip does the scene's work n times over, the glow and the film once (tools/test/fit.mjs)
+    slow(n){extra=Math.max(0,Math.round(n)-1);if(!hooked){hooked=true;repeat();}return extra+1;},
     // 11 and 12. loading marks, and what draws
     marks:()=>Object.fromEntries(performance.getEntriesByType('mark').filter(m=>m.name.startsWith('ski:')).map(m=>[m.name,+m.startTime.toFixed(1)])),
     adapter:adapterOf(R)};
@@ -104,6 +107,26 @@ export function attach(stage){
       else if(rule==='steepest'||rule==='flattest'){let s=0,k=1;for(;k<P.length&&s<400;k++)s+=Math.hypot(P[k][0]-P[k-1][0],P[k][1]-P[k-1][1]);const d=(gr.height(P[0][0],P[0][1])-gr.height(P[k-1][0],P[k-1][1]))/Math.max(1,s);v=rule==='steepest'?d:-d;}
       else if(rule==='longest')v=len;else throw new Error('no rule '+rule);if(v>bv){bv=v;best=i;}});if(best<0)throw new Error('no run fits '+rule);return best;}
   window.ski=window.ski||{};window.ski.test=T;
+  // WebGPU: each of the scene's render passes is recorded and run again. WebGL 2: each of its draws is drawn again where it just drew (equal depth
+  // passes, the blend keeps what's there), so vertices and pixels cost as much again while the picture stays the same
+  function repeat(){const sp=stage.scenePass,run=sp.updateBefore.bind(sp);sp.updateBefore=f=>{inScene=true;try{return run(f);}finally{inScene=false;}};
+    if(webgpu){const dev=R.backend.device,make=dev.createCommandEncoder.bind(dev),calls=Object.getOwnPropertyNames(GPURenderPassEncoder.prototype).filter(m=>!['constructor','end','label'].includes(m));
+      dev.createCommandEncoder=d=>{const enc=make(d),begin=enc.beginRenderPass.bind(enc);
+        enc.beginRenderPass=desc=>{const pass=begin(desc);if(!inScene||!extra)return pass;
+          const again={...desc,colorAttachments:[...desc.colorAttachments].map(a=>a&&{...a}),depthStencilAttachment:desc.depthStencilAttachment&&{...desc.depthStencilAttachment},timestampWrites:undefined,occlusionQuerySet:undefined},log=[],end=pass.end.bind(pass);
+          for(const m of calls){const f=pass[m].bind(pass);pass[m]=(...a)=>{log.push([m,a]);return f(...a);};}
+          pass.end=()=>{end();for(let i=0;i<extra;i++){const p=begin(again);for(const[m,a]of log)p[m](...a);p.end();}};return pass;};
+        return enc;};return;}
+    const gl=R.backend.gl,q=p=>gl.getParameter(p),O={},now={mask:q(gl.DEPTH_WRITEMASK),func:q(gl.DEPTH_FUNC),blend:gl.isEnabled(gl.BLEND),
+      mix:[q(gl.BLEND_SRC_RGB),q(gl.BLEND_DST_RGB),q(gl.BLEND_SRC_ALPHA),q(gl.BLEND_DST_ALPHA)],eq:[q(gl.BLEND_EQUATION_RGB),q(gl.BLEND_EQUATION_ALPHA)]};
+    const track={depthMask:m=>now.mask=m,depthFunc:f=>now.func=f,enable:c=>{if(c===gl.BLEND)now.blend=true;},disable:c=>{if(c===gl.BLEND)now.blend=false;},
+      blendFunc:(s,d)=>now.mix=[s,d,s,d],blendFuncSeparate:(...a)=>now.mix=a,blendEquation:e=>now.eq=[e,e],blendEquationSeparate:(...a)=>now.eq=a};
+    for(const[m,note]of Object.entries(track)){const f=O[m]=gl[m].bind(gl);gl[m]=(...a)=>{note(...a);return f(...a);};}
+    for(const m of['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced','drawRangeElements']){const f=gl[m].bind(gl);gl[m]=(...a)=>{f(...a);if(!inScene||!extra)return;
+      O.depthMask(false);O.depthFunc(now.func===gl.GREATER?gl.GEQUAL:now.func===gl.LESS?gl.LEQUAL:now.func);O.enable(gl.BLEND);O.blendEquationSeparate(gl.FUNC_ADD,gl.FUNC_ADD);O.blendFuncSeparate(gl.ZERO,gl.ONE,gl.ZERO,gl.ONE);
+      for(let i=0;i<extra;i++)f(...a);
+      O.depthMask(now.mask);O.depthFunc(now.func);if(!now.blend)O.disable(gl.BLEND);O.blendEquationSeparate(...now.eq);O.blendFuncSeparate(...now.mix);};}}
+  if(window.__slow)T.slow(window.__slow);
   // 13. the bench: the same routes and the same numbers as tools/test/bench.mjs reads
   window.bench={version:1,async run(spec,o={}){const{warmup=120,frames=600,sync=240,count=60,seed=1}=o;T.hold();const where=T.setup({...spec,seed});
     const iv=[];{let last=null;for(let k=0;k<61;k++){const now=await next();if(last!==null)iv.push(now-last);last=now;}}iv.sort((a,b)=>a-b);const refreshMs=+iv[iv.length>>1].toFixed(3);

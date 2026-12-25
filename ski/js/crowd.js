@@ -198,8 +198,9 @@ export class Crowd{
     let dt=(G.lt||0)-this.t;this.t=G.lt||0;if(!(dt>0))return;dt=Math.min(dt,.25);this.ticks++;const e=this.eye=G.cam?.p||G.s?.x||this.eye;
     if(this.N&&this.t-(this.nearAt??-1e9)>=2)this.nearby();if(this.N&&this.t-(this.drawAt??-1e9)>=1){this.drawAt=this.t;this.draw(e);}
     if(this.lifts.length)this.board(G);
+    const slow=G.R?.q?.slow||1;    // at a level that goes slow (draw/stage.js), people take turns from nearer
     for(let i=0;i<this.N;i++){const dx=this.x[i]-e[0],dz=this.z[i]-e[2],far=Math.sqrt(dx*dx+dz*dz);this.last[i]+=dt;
-      if(far>EXACT&&(i+this.ticks)%3)continue;            // far away a person moves every third frame, by the time gone since
+      if(far>(slow>1?NEAR:EXACT)&&(i+this.ticks)%(far>EXACT?3*slow:slow))continue;   // far away a person moves every third frame, by the time gone since
       this.move(i,this.last[i],far,G);this.last[i]=0;}
     if(this.N)this.keep(G,e,dt);this.walkers?.tick?.(dt,this.t,e,G.s?.x);this.write();}
   // skiers far from you are drawn back toward you, a tenth of the shortfall each second, only from where nobody sees them go: they fade out and
@@ -348,12 +349,13 @@ export class Crowd{
   knock(i,v,vn){if(i>=this.N){this.walkers?.bump?.(i-this.N,[v[0],v[2]]);return;}const st=this.st[i];if(st>DO.wait||st===DO.fallen||st===DO.up)return;
     const r=this.rnd;this.st[i]=DO.fallen;this.v[i]=Math.min(5,Math.max(this.v[i],vn*.5));this.tm[i]=this.age[i]+3+r()*4;this.ph[i]=(r()*4|0)/4+.125;}
   // ---------- the records the picture reads
-  write(){const D=this.data,g=this.G.place.ground,e=this.eye;let o=0;
+  write(){const D=this.data,g=this.G.place.ground,e=this.eye,slow=this.G.R?.q?.slow>1,P=this.pc?.length===this.N?this.pc:(this.pc=new Float32Array(this.N));let o=0;
     for(let i=0;i<this.N;i++,o+=REC){const x=this.x[i],z=this.z[i],dx=x-e[0],dz=z-e[2],d2=dx*dx+dz*dz,st=this.st[i],y=this.yaw[i],riding=st===DO.ride&&!this.lifts[this.li[i]]?.tow;
       let pose,ph,lean=this.lean[i],pitch;
       if(riding){pose=POSE.chair;ph=(this.age[i]/3)%1;pitch=this.pitch[i];lean=this.roll[i];}
-      else{if(d2<EXACT*EXACT||(i+this.ticks)%3===0)this.y[i]=g.height(x,z);
-        if(d2<NEAR*NEAR){const hx=Math.sin(y),hz=-Math.cos(y);pitch=Math.atan((g.height(x+hx,z+hz)-g.height(x-hx,z-hz))/2);}
+      else{const turn=(i+this.ticks)%(slow&&d2>NEAR*NEAR?6:3)===0,fresh=turn||!slow||d2<1600;    // at a level that goes slow, over 40 m off, footing and slope in turns
+        if(fresh&&(d2<EXACT*EXACT||turn))this.y[i]=g.height(x,z);
+        if(d2<NEAR*NEAR){if(fresh){const hx=Math.sin(y),hz=-Math.cos(y);P[i]=Math.atan((g.height(x+hx,z+hz)-g.height(x-hx,z-hz))/2);}pitch=P[i];}
         else if(st<=DO.wait){const p=this.paths[this.pi[i]],k=this.at(p,this.s[i])[0];pitch=-Math.atan(p.fall[k]*Math.cos(st?1.35:this.al[i]));}else pitch=0;
         if(st===DO.ski){const p=this.paths[this.pi[i]],k=this.at(p,this.s[i])[0];pose=this.turn(i)<.08?(this.v[i]<1.7&&p.fall[k]<this.mu[i]+.02?POSE.pole:POSE.straight):this.pl[i]?POSE.plough:POSE.ski;
           ph=pose===POSE.pole?(this.age[i]/1.1)%1:this.phi[i]/TAU;}

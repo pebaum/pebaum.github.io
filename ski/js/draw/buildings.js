@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import {Fn,If,uniform,float,vec2,vec3,vec4,attribute,positionLocal,positionWorld,normalWorld,cameraPosition,frontFacing,select,mix,dot,normalize,length,max,min,pow,clamp,exp,abs,fract,floor,step,texture,uv,reflect} from 'three/tsl';
 import {ss} from './shared.js';
-import {buildingParts,car,builtHeights,PAT} from '../buildings.js';
+import {buildingParts,car,builtHeights,PAT} from '../buildings.js';import {SHAPES} from '../liftshapes.js';
 
 const sj=(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t);};
 const geom=(a,name)=>{const g=new THREE.BufferGeometry();g.name=name;const pg=new Float32Array(a.pat.length);for(let i=0;i<pg.length;i++)pg[i]=a.pat[i]+Math.min(.98,a.glow[i])*.99;
@@ -76,16 +76,18 @@ export default class Buildings{
       col.assign(mix(col,glass,gs));
       return vec4(min(L.air(col,vP,dist),vec3(6)),1);})();return m;}
   // ---------- the meshes for the place as it is now, made again when an era is laid on or taken off
-  build(place){this.clear();const st=this.stage,E=place.era,g=place.ground;const list=E?.buildings||[];
-    if(list.length){const M=buildingParts(list,(x,z)=>g.bareAt(x,z)),m=new THREE.Mesh(geom(M.arrays(),'buildings'),this.mat);m.name='buildings';m.frustumCulled=false;st.add(this,m,{shadow:true});this.mesh=m;}
+  build(place){this.clear();const st=this.stage,E=place.era,g=place.ground;const list=E?.buildings||[];this.round=SHAPES.round=st.q.round;
+    if(list.length){const M=buildingParts(list,(x,z)=>g.bareAt(x,z)),m=new THREE.Mesh(geom(M.arrays(),'buildings'),this.mat);m.name='buildings';m.frustumCulled=false;m.renderOrder=-1;st.add(this,m);this.mesh=m;this.copies=st.shadowSquares(this,m);}
     // cars: one copy of each kind, many times, each with its paint and the snow it carries
     const cars=place.cars||[];for(let kind=0;kind<4;kind++){const C=cars.filter(c=>c.kind===kind);if(!C.length)continue;const g0=geom(car(kind).arrays(),'car '+kind),pa=new Float32Array(C.length*4);
       C.forEach((c,i)=>{const p=PAINTS[Math.floor(c.tone*PAINTS.length)%PAINTS.length],v=.85+.3*((c.tone*7.31)%1);pa.set([p[0]*v,p[1]*v,p[2]*v,.25+c.snow*1.1],i*4);});
       g0.setAttribute('aPaint',new THREE.InstancedBufferAttribute(pa,4));const m=new THREE.InstancedMesh(g0,this.carMat,C.length);m.name='cars '+kind;const mt=new THREE.Matrix4(),q=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),up=new THREE.Vector3(0,1,0);
-      C.forEach((c,i)=>{q.setFromAxisAngle(up,-c.a);mt.compose(new THREE.Vector3(c.x,c.y0,c.z),q,one);m.setMatrixAt(i,mt);});m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();st.add(this,m,{shadow:true});this.cars.push(m);}
+      C.forEach((c,i)=>{q.setFromAxisAngle(up,-c.a);mt.compose(new THREE.Vector3(c.x,c.y0,c.z),q,one);m.setMatrixAt(i,mt);});m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();m.renderOrder=-1;st.add(this,m);this.cars.push(m);this.copies.push(...st.shadowSquares(this,m));}
+    SHAPES.round=1;this.quality(st.q);
     // the height of everything built, for the sun's reach
     const S=st.shared,H=g.H,img=S.tBuilt.image;img.data.set(builtHeights(list,this.bn,H));S.tBuilt.needsUpdate=true;}
-  clear(){for(const o of[this.mesh,...this.cars])if(o){this.stage.remove(this,o);o.geometry.dispose();o.dispose?.();}this.mesh=null;this.cars=[];}
+  clear(){for(const o of[this.mesh,...this.cars,...this.copies||[]])if(o){this.stage.remove(this,o);o.geometry.dispose();o.dispose?.();}this.mesh=null;this.cars=[];this.copies=[];}
+  quality(q){if(q.round!==this.round){this.build(this.stage.place);return;}for(const c of this.copies)c.castShadow=c.visible=q.casts;}
   // ---------- every frame: how much snow lies on the roofs, and the windows lit from dusk
   frame(f){const E=f.E,g=this.stage.place.ground,s=g.snow??.5;this.depth.value=.12+.95*s+Math.min(1,E.snow||0)*.08;this.night.value=sj(4,-4,E.elev??10);this.storm.value=Math.min(1,E.snow||0);}
   era(place){this.build(place);}

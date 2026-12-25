@@ -9,7 +9,7 @@
 import * as THREE from 'three/webgpu';
 import {Fn,uniform,float,vec3,vec4,attribute,positionGeometry,positionWorld,normalWorld,cameraPosition,frontFacing,select,mix,dot,cross,normalize,length,max,min,pow,clamp,exp,abs,step} from 'three/tsl';
 import {ss} from './shared.js';
-import {liftParts,poleParts,join} from '../liftshapes.js';
+import {liftParts,poleParts,join,SHAPES} from '../liftshapes.js';
 import {LAMPS} from '../era.js';
 
 const ROPE=.016;          // half the width of a haul rope of the time, about 1¼ inches across
@@ -50,27 +50,31 @@ export default class Lifts{
     m.colorNode=Fn(()=>{const q=dot(corner,corner),g=max(exp(q.mul(-4.5)).sub(exp(-4.5)),0),dist=length(positionWorld.sub(cameraPosition)),k=T.night.mul(float(.16).add(T.storm.mul(.5))).mul(ss(4,14,dist));
       return vec4(T.lampC.mul(g).mul(k),0);})();return m;}
   // ---------- the pieces for the place as it is now, made again when an era is laid on or taken off, and when the snow changes
-  build(place){this.clear();const parts=[],glass=[],ropes=[],kinds=new Map();
+  build(place){this.clear();const parts=[],glass=[],ropes=[],kinds=new Map();this.round=SHAPES.round=this.stage.q.round;
     for(const L of place.lifts||[]){const P=liftParts(L);parts.push(P.fixed.arrays());glass.push(P.windows.arrays());ropes.push(P.rope);
       if(P.chair){const key=(L.d.seats>=3?3:2)+'/'+L.K.hang+'/'+L.side;let k=kinds.get(key);if(!k)kinds.set(key,k={chair:P.chair.arrays(),far:P.far.arrays(),items:[]});
         k.items.push({L,paint:(L.d.color||[.5,.5,.5]).slice(0,3),frame:(L.d.hanger||GALV).slice(0,3),next:0,fresh:true,box:new THREE.Box3().setFromArray(P.rope)});}}
     const poles=place.poles||[];if(poles.length){const P=poleParts(poles);parts.push(P.poles.arrays());glass.push(P.lenses.arrays());
       const c=(LAMPS[poles[0].kind]||LAMPS.warm).c;this.lampC.value.set(c[0],c[1],c[2]);}
-    if(parts.length)this.mesh(join(parts,'lifts standing'),this.mat,{shadow:true});
+    if(parts.length){const m=this.mesh(join(parts,'lifts standing'),this.mat);this.copies=this.stage.shadowSquares(this,m);this.objs.push(...this.copies);}
     if(glass.some(a=>a.pos.length))this.mesh(join(glass,'windows and lenses'),this.glassMat);
     if(ropes.length)this.rope(ropes);
     if(place.lamps?.length)this.glows(place.lamps);
-    for(const k of kinds.values())this.kinds.push(this.chairs(k));}
-  mesh(a,mat,o){const m=new THREE.Mesh(geom(a,a.name),mat);m.name=a.name;this.stage.add(this,m,o);this.objs.push(m);return m;}
+    for(const k of kinds.values())this.kinds.push(this.chairs(k));SHAPES.round=1;this.quality(this.stage.q);}
+  // what casts the sun's shadow: at the lower levels none of these, or all but the far chairs, whose shadows fall beyond the sun's box. Round things
+  // are made with fewer sides at the lower levels, so a change of that builds them again
+  quality(q){if(q.round!==this.round){this.build(this.stage.place);return;}
+    for(const c of this.copies)c.castShadow=c.visible=q.casts;for(const k of this.kinds){k.N.castShadow=q.casts;k.F.castShadow=q.casts&&q.farChairs;}}
+  mesh(a,mat,o){const m=new THREE.Mesh(geom(a,a.name),mat);m.name=a.name;m.renderOrder=-1;this.stage.add(this,m,o);this.objs.push(m);return m;}   // solids, before the ground
   // one kind of chair for every lift that has it: the near ones whole, at most as many as can be within NEAR of the eye; and every chair in
   // its far shape, the near ones folded away to nothing. Each chair carries its lift's paint and frame colours
   chairs(k){let total=0,cap=0;for(const it of k.items){it.o=total;total+=it.L.count;cap+=Math.min(it.L.count,Math.ceil(4*NEAR/it.L.space)+4);}
-    const inst=(a,name,n)=>{const g=geom(a,name);for(const nm of['aPaint','aFrame']){const b=new THREE.InstancedBufferAttribute(new Float32Array(n*3),3);b.setUsage(THREE.DynamicDrawUsage);g.setAttribute(nm,b);}
-      const m=new THREE.InstancedMesh(g,this.chairMat,n);m.name=name;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);return m;};
+    const inst=(a,name,n)=>{const g=geom(a,name);for(const nm of['aPaint','aFrame']){const b=new THREE.InstancedBufferAttribute(new Float32Array(n*3),3);b.setUsage(THREE.StreamDrawUsage);g.setAttribute(nm,b);}
+      const m=new THREE.InstancedMesh(g,this.chairMat,n);m.name=name;m.instanceMatrix.setUsage(THREE.StreamDrawUsage);return m;};
     const seats=k.items[0].L.d.seats>=3?'triple':'double',N=inst(k.chair,`near ${seats} chairs`,cap),F=inst(k.far,`far ${seats} chairs`,total);N.frustumCulled=false;N.count=0;N.visible=false;
     const box=new THREE.Box3();for(const it of k.items)box.union(it.box);F.boundingSphere=box.expandByScalar(4).getBoundingSphere(new THREE.Sphere());
     const fp=F.geometry.attributes.aPaint.array,ff=F.geometry.attributes.aFrame.array;for(const it of k.items)for(let i=0;i<it.L.count;i++){fp.set(it.paint,(it.o+i)*3);ff.set(it.frame,(it.o+i)*3);}
-    for(const m of[N,F]){m.instanceMatrix.array.fill(0);this.stage.add(this,m,{shadow:true});this.objs.push(m);}return{...k,N,F,cap};}
+    for(const m of[N,F]){m.instanceMatrix.array.fill(0);m.renderOrder=-1;this.stage.add(this,m,{shadow:true});this.objs.push(m);}return{...k,N,F,cap};}
   // the ropes' ribbon: two corners at every point of each loop, each knowing the next point so it can turn to face the eye
   rope(list){let tot=0;for(const pts of list)tot+=pts.length/3+1;const P=new Float32Array(tot*6),Nx=new Float32Array(tot*6),S=new Float32Array(tot*2),idx=[];let v=0;
     for(const pts of list){const n=pts.length/3;for(let i=0;i<=n;i++){const a=i%n,b=(i+1)%n;for(let s=0;s<2;s++){const o=(v+i)*2+s;P.set(pts.subarray(a*3,a*3+3),o*3);Nx.set(pts.subarray(b*3,b*3+3),o*3);S[o]=s?1:-1;}if(i<n){const q=(v+i)*2;idx.push(q,q+1,q+3,q,q+3,q+2);}}v+=n+1;}
@@ -79,14 +83,17 @@ export default class Lifts{
   glows(lamps){const n=lamps.length,P=new Float32Array(n*12),C=new Float32Array(n*8),idx=[];lamps.forEach((l,i)=>{for(let k=0;k<4;k++){P.set(l.p,(i*4+k)*3);C.set([[-1,-1],[1,-1],[1,1],[-1,1]][k],(i*4+k)*2);}const a=i*4;idx.push(a,a+1,a+2,a,a+2,a+3);});
     const g=new THREE.BufferGeometry();g.name='lamp glow';g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('aCorner',new THREE.BufferAttribute(C,2));g.setIndex(idx);
     const m=new THREE.Mesh(g,this.glowMat);m.name='lamp glow';m.renderOrder=this.stage.ORDER.glow;m.frustumCulled=false;this.stage.add(this,m);this.objs.push(m);return m;}
-  clear(){for(const o of this.objs){this.stage.remove(this,o);o.geometry.dispose();}this.objs=[];this.kinds=[];}
+  clear(){for(const o of this.objs){this.stage.remove(this,o);o.geometry.dispose();}this.objs=[];this.kinds=[];this.copies=[];}
   // ---------- every frame: chairs where the lift's clock says, those of near lifts every frame and of far ones in turn; lamps on from dusk
-  frame(f){const E=f.E,X=f.X||{},t=X.lt??f.t,c=f.cam.p,wind=E.wind||0;this.night.value=sj(3,-3,E.elev??10);this.storm.value=Math.min(1,E.snow||0);this.px.value=2*Math.tan((f.fov||1)/2)/Math.max(16,f.h||540)*1.2;
+  frame(f){const E=f.E,X=f.X||{},t=X.lt??f.t,c=f.cam.p,wind=E.wind||0,R=this.stage.q.chairs,slow=this.stage.q.slow,turn=this.turn=(this.turn|0)+1&3;this.night.value=sj(3,-3,E.elev??10);this.storm.value=Math.min(1,E.snow||0);this.px.value=2*Math.tan((f.fov||1)/2)/Math.max(16,f.h||540)*1.2;
     for(const K of this.kinds){const N=K.N,F=K.F,np=N.geometry.attributes.aPaint.array,nf=N.geometry.attributes.aFrame.array;let n=0;
       for(const it of K.items){const L=it.L,ex=c[0]-L.a[0],ez=c[2]-L.a[1],s=Math.min(L.L,Math.max(0,ex*L.u[0]+ez*L.u[1])),d=Math.hypot(ex-L.u[0]*s,ez-L.u[1]*s);
-        const step=it.fresh?1:d<350?1:d<1200?3:6,near=d<NEAR+L.K.gauge;it.next=(it.next+1)%step;it.fresh=false;
-        for(let k=0;k<L.count;k++){if(step>1&&k%step!==it.next)continue;const q=L.chairAt(k,t,wind);_m.set(q.x[0],q.y[0],q.z[0],q.p[0],q.x[1],q.y[1],q.z[1],q.p[1],q.x[2],q.y[2],q.z[2],q.p[2],0,0,0,1);
-          if(near&&n<K.cap&&(q.p[0]-c[0])**2+(q.p[1]-c[1])**2+(q.p[2]-c[2])**2<NEAR*NEAR){N.setMatrixAt(n,_m);np.set(it.paint,n*3);nf.set(it.frame,n*3);n++;F.setMatrixAt(it.o+k,ZERO);}else F.setMatrixAt(it.o+k,_m);}}
+        const fresh=it.fresh,step=fresh?1:(d<350?1:d<1200?3:6)*(d<350?1:slow),near=d<R+L.K.gauge;it.next=(it.next+1)%step;it.fresh=false;
+        for(let k=0;k<L.count;k++){if(step>1&&k%step!==it.next)continue;
+          // at a level that goes slow, the chairs far along a near lift move in turns too
+          if(slow>1&&step===1&&!fresh&&(k&3)!==turn){const a=L.pos(k,t)%L.loop,u=Math.min(a,L.loop-a)*L.L/L.len;if(Math.hypot(ex-L.u[0]*u,ez-L.u[1]*u)>R+40)continue;}
+          const q=L.chairAt(k,t,wind);_m.set(q.x[0],q.y[0],q.z[0],q.p[0],q.x[1],q.y[1],q.z[1],q.p[1],q.x[2],q.y[2],q.z[2],q.p[2],0,0,0,1);
+          if(near&&n<K.cap&&(q.p[0]-c[0])**2+(q.p[1]-c[1])**2+(q.p[2]-c[2])**2<R*R){N.setMatrixAt(n,_m);np.set(it.paint,n*3);nf.set(it.frame,n*3);n++;F.setMatrixAt(it.o+k,ZERO);}else F.setMatrixAt(it.o+k,_m);}}
       if(n||N.count){N.count=n;N.instanceMatrix.needsUpdate=true;N.geometry.attributes.aPaint.needsUpdate=true;N.geometry.attributes.aFrame.needsUpdate=true;}N.visible=n>0;F.instanceMatrix.needsUpdate=true;}}
   // huts and motor houses stand on the snow, and a rope tow's rope lies on it, so a change of snow makes the pieces again
   snow(){this.build(this.stage.place);}

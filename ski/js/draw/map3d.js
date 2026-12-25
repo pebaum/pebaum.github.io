@@ -29,7 +29,7 @@ export default class Map3D{
     this.st=this.mesh('map lines',ORDER,true);this.dy=this.mesh('map marker',ORDER+1);this.dots=this.dotMesh(2048);this.ver=-1;this.key='';}
   // the people on the mountain, one small round dot each, all in one draw
   dotMesh(cap){const g=new THREE.InstancedBufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0]),3));g.setIndex(new THREE.BufferAttribute(new Uint16Array([0,1,2,0,2,3]),1));
-    const a=new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4),c=new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4);a.setUsage(THREE.DynamicDrawUsage);c.setUsage(THREE.DynamicDrawUsage);g.setAttribute('aDot',a);g.setAttribute('aDotC',c);
+    const a=new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4),c=new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4);g.setAttribute('aDot',a);g.setAttribute('aDotC',c);
     g.instanceCount=0;g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e9);const m=new THREE.Mesh(g,this.dotMat);m.name='map people';m.frustumCulled=false;m.renderOrder=ORDER+2;m.visible=true;this.stage.add(this,m);return{m,g,a,c,cap};}
   dotMaterial(){const M=this,m=new THREE.MeshBasicNodeMaterial();m.name='map people';m.transparent=true;m.depthWrite=false;m.side=THREE.DoubleSide;
     const D=attribute('aDot','vec4'),C=attribute('aDotC','vec4'),q2=varying(positionGeometry.xy,'vDotUV');

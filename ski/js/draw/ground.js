@@ -101,7 +101,7 @@ export default class Ground{
     // every corner's normal is up: said here, so it isn't carried from the corners to every pixel (the sun's shadows ask for it).
     // setupNormal, because a basic material ignores normalNode
     m.setupNormal=()=>vec3(0,1,0).transformDirection(cameraViewMatrix);
-    const cap=S.patches.cap;this.cap=cap;this.geo=patchMesh(cap);this.cnt=new Int32Array(40);this.bk=new Uint8Array(cap);
+    const cap=S.patches.cap;this.cap=cap;this.patch=stage.q.patch;this.geo=patchMesh(cap,this.patch);this.cnt=new Int32Array(40);this.bk=new Uint8Array(cap);
     const mesh=this.mesh=new THREE.Mesh(this.geo,m);mesh.frustumCulled=false;mesh.name='ground';stage.add(this,mesh);}
   // the groomers' comb: each run's direction near it, and how near a run a spot is. Again for each era's runs
   comb(P){const n=this.mapS.value.x,c=this.mapS.value.y;
@@ -123,9 +123,10 @@ export default class Ground{
       const b=new THREE.NodeMaterial();b.name='snow: their slopes';b.fragmentNode=SLOPES(tmp.texture,n,TT[i],i===0||i===2?1:i===3?2:0);S.run(b,this.D[i]);a.dispose();b.dispose();tmp.dispose();}}
   // ---------- the shape: shared.js's terrain, and the tracks pressed in (blurred over the spacing of the corners)
   shape(){const S=this.S,F=this.F,P0=S.patchPosition(this.K);return Fn(()=>{const q=vec3(P0).toVar(),I=attribute('aInst','vec4');
-    If(length(q.xz.sub(F.ctr)).lessThan(400),()=>{q.y.addAssign(F.vertex(q.xz,I.z.div(32)));});return q;})();}
+    If(length(q.xz.sub(F.ctr)).lessThan(400),()=>{q.y.addAssign(F.vertex(q.xz,I.z.div(this.stage.q.patch)));});return q;})();}
   // ---------- the colour
   paint(){const S=this.S,L=this.stage.light,G=this,F=this.F,stage=this.stage,D=this.D.map(t=>t.texture);return Fn(()=>{
+    const Q=stage.q.snow;                    // what of the snow this level draws (stage.js), read as the shader is built
     const wp=positionWorld,vP=wp.sub(cameraPosition).toVar(),dist=length(vP).toVar(),Vd=vP.div(dist).toVar(),p=wp.xz.toVar(),rc=p.sub(cameraPosition.xz),alt=wp.y.add(dot(rc,rc).mul(6.8e-8)).toVar();
     if(stage.o?.test)If(G.hole.w.greaterThan(0).and(length(p.sub(G.hole.xy)).lessThan(G.hole.z)),()=>{Discard();});
     // read at the corners of the squares, where it changes slowly over them: haze (colour*a + b); the middle and far maps' slopes, the forest
@@ -134,7 +135,7 @@ export default class Ground{
     const vr=varying(Fn(()=>{const q=positionWorld.xz,w2=rim(q,S.mapM,2500);return vec3(mix(texture(S.nFar.texture,muv(q,S.mapF)).level(0).rg,texture(S.nMid.texture,muv(q,S.mapM)).level(0).rg,w2),S.wood.sample(muv(q,S.mapM)).level(0).r);})(),'v_rim');
     const vc=varying(texture(G.tComb,muv(positionWorld.xz,G.mapS)).level(0).xyz,'v_comb');
     // (the wind's shapes are none where the snow is plowed: taken off here, so the plowed map isn't carried to the pixels)
-    const vp=varying(Fn(()=>{const q=positionWorld.xz,sp=attribute('aInst','vec4').z.div(32);return S.pil.sample(q.div(S.PS).add(S.pilAt)).level(max(2,log2(sp.div(.25)).add(1))).yz.mul(S.flat.sample(muv(q,S.map)).level(0).r.oneMinus());})(),'v_pil');
+    const vp=varying(Fn(()=>{const q=positionWorld.xz,sp=attribute('aInst','vec4').z.div(stage.q.patch);return S.pil.sample(q.div(S.PS).add(S.pilAt)).level(max(2,log2(sp.div(.25)).add(1))).yz.mul(S.flat.sample(muv(q,S.map)).level(0).r.oneMinus());})(),'v_pil');
     const ln=varying(F.line(positionWorld.xz),'v_line');
     // how much ground a pixel covers, and how near the map's edge
     const dpx=dFdx(p).toVar(),dpy=dFdy(p).toVar(),fp=max(length(dpx),length(dpy)).max(1e-5).toVar(),w1=rim(p,S.map,260).toVar(),u=muv(p,S.map).toVar();
@@ -152,8 +153,8 @@ export default class Ground{
     // Each layer fades as its texture's own levels of detail average it out, so it never crawls; the branches only skip what has gone.
     // near: grains and the smallest lumps, the groomers' corduroy, and the forest floor
     If(fp.lessThan(.03).and(w1.greaterThan(0)),()=>{
-      const a=texture(D[0],p.div(TT[0])).grad(dpx.div(TT[0]),dpy.div(TT[0])).toVar(),f1=ss(.03,.012,fp).mul(kv(LOOK.fine)).mul(soft).mul(rough.mul(.5).add(.5));
-      det.addAssign(a.xy.mul(f1));cav.assign(a.z.mul(f1));grain.assign(mix(.5,a.w,ss(.012,.004,fp)));
+      const a=Q.grain?texture(D[0],p.div(TT[0])).grad(dpx.div(TT[0]),dpy.div(TT[0])).toVar():vec4(0,0,0,.5),f1=ss(.03,.012,fp).mul(kv(LOOK.fine)).mul(soft).mul(rough.mul(.5).add(.5));
+      if(Q.grain){det.addAssign(a.xy.mul(f1));cav.assign(a.z.mul(f1));grain.assign(mix(.5,a.w,ss(.012,.004,fp)));}
       // groomed runs: soft rounded corduroy ridges a few centimetres apart with sharp grooves between, a little wavy, in passes a tiller wide with
       // seams where they overlap, down the fall line (along the run where it is flat), straight within cells of 24 m. It fades within some 25 m,
       // is weaker in shade and in flat light, and is worn off in streaks down the fall line where people ski as the day goes on
@@ -164,27 +165,29 @@ export default class Ground{
         const ph=k=>{const h=pcg(int(cl.x).add(int(pass.add(k))).add(int(9173)),int(cl.y).add(int(311)));return ua.div(h.y.mul(.16).add(.92).mul(pitch)).add(h.x.mul(7)).add(a.z.mul(.12)).mul(6.2831853);};
         // the pass's own ridges, and across the overlap with the next pass the later one's: round tops and sharp grooves, as the first terms of |sin|'s
         // series, each fading out before it is fine enough to alias (vec2: height, d height / d phase)
-        const fw=abs(dot(dpx,across)).add(abs(dot(dpy,across))).div(pitch).toVar(),ov=ss(.94,1,fr).toVar(),bk=[1,2,3].map(k=>ss(.36,.16,fw.mul(k)).mul(4/(Math.PI*(4*k*k-1))).toVar());
-        const rd=j=>{const q=ph(j).toVar();return[1,2,3].reduce((s,k,i)=>s.add(vec2(cos(q.mul(k)).negate(),sin(q.mul(k)).mul(k)).mul(bk[i])),vec2(0));},rg=mix(rd(0),rd(1),ov);
+        const fw=abs(dot(dpx,across)).add(abs(dot(dpy,across))).div(pitch).toVar(),ov=ss(.94,1,fr).toVar(),H=[1,2,3].slice(0,Q.groom),bk=H.map(k=>ss(.36,.16,fw.mul(k)).mul(4/(Math.PI*(4*k*k-1))).toVar());
+        const rd=j=>{const q=ph(j).toVar();return H.reduce((s,k,i)=>s.add(vec2(cos(q.mul(k)).negate(),sin(q.mul(k)).mul(k)).mul(bk[i])),vec2(0));},rg=mix(rd(0),rd(1),ov);
         const st=S.noise.sample(vec2(va.div(13),ua.div(1.7)).add(hc)).grad(vec2(dot(dpx,along).div(13),dot(dpx,across).div(1.7)),vec2(dot(dpy,along).div(13),dot(dpy,across).div(1.7))).y;
         const worn=ss(9.3,13.5,G.hour).mul(ss(.38,.62,st.mul(.8).add(hc.y.mul(.2)))).max(ss(.62,.8,st).mul(.4)).toVar();
         const A=K.piste.mul(worn.oneMinus()).mul(ss(.15,.55,st.add(a.z.mul(.15))).mul(.55).add(.45)).mul(soft).mul(a.z.mul(.3).add(.8)).mul(ss(30,14,dist)).mul(float(1).sub(L.over.mul(.6))).mul(vis.mul(.4).add(.6)).toVar();
         det.addAssign(across.mul(rg.y).mul(A).mul(.0026*6.2831853/pitch));cav.addAssign(rg.x.mul(A).mul(.45));
         const sm=fr.sub(.97).div(.012);det.addAssign(across.mul(sm.mul(exp(sm.mul(sm).negate()))).mul(A).mul(.05).mul(ss(.06,.02,fp)));});
       // the forest floor: craters where clumps fell from the branches, and needles
-      If(forest.greaterThan(.15).and(dist.lessThan(28)),()=>{const pk=G.pocks(p);det.addAssign(pk.xy.mul(forest).mul(soft).mul(ss(28,14,dist)));pit.addAssign(pk.z.mul(forest).mul(soft));
+      if(Q.floor)If(forest.greaterThan(.15).and(dist.lessThan(28)),()=>{const pk=G.pocks(p);det.addAssign(pk.xy.mul(forest).mul(soft).mul(ss(28,14,dist)));pit.addAssign(pk.z.mul(forest).mul(soft));
         speck.assign(select(a.w.lessThan(.03),forest.mul(soft).mul(ss(.006,.002,fp)),float(0)));});});
-    // lumps of old snow (dimples, on corn), at two sizes turned against each other so the repeat never shows; each big lump its own white
-    If(fp.lessThan(.4).and(w1.greaterThan(0)),()=>{const c=.766,s=.643,rot=v=>vec2(v.x.mul(c).sub(v.y.mul(s)),v.x.mul(s).add(v.y.mul(c))),back=v=>vec2(v.x.mul(c).add(v.y.mul(s)),v.y.mul(c).sub(v.x.mul(s))),T2=TT[2]*1.618;
-      const m=texture(D[2],p.div(TT[2])).grad(dpx.div(TT[2]),dpy.div(TT[2])).toVar(),n=texture(D[2],rot(p).div(T2).add(.31)).grad(rot(dpx).div(T2),rot(dpy).div(T2)).toVar(),fm=ss(.4,.15,fp).mul(kv(LOOK.lump)).mul(soft).mul(rough).toVar();
-      det.addAssign(m.xy.mul(.62).add(back(n.xy).mul(.38)).mul(fm));cav.addAssign(m.z.mul(.62).add(n.z.mul(.38)).sub(.55).mul(fm).mul(.5));clump.assign(mix(.5,m.w,ss(.4,.1,fp).mul(abs(fm))));
+    // lumps of old snow (dimples, on corn), at two sizes turned against each other so the repeat never shows (one, at a lower level); each big lump its own white
+    if(Q.lumps)If(fp.lessThan(.4).and(w1.greaterThan(0)),()=>{const c=.766,s=.643,rot=v=>vec2(v.x.mul(c).sub(v.y.mul(s)),v.x.mul(s).add(v.y.mul(c))),back=v=>vec2(v.x.mul(c).add(v.y.mul(s)),v.y.mul(c).sub(v.x.mul(s))),T2=TT[2]*1.618;
+      const m=texture(D[2],p.div(TT[2])).grad(dpx.div(TT[2]),dpy.div(TT[2])).toVar(),n=Q.lumps>1?texture(D[2],rot(p).div(T2).add(.31)).grad(rot(dpx).div(T2),rot(dpy).div(T2)).toVar():null,fm=ss(.4,.15,fp).mul(kv(LOOK.lump)).mul(soft).mul(rough).toVar();
+      if(n){det.addAssign(m.xy.mul(.62).add(back(n.xy).mul(.38)).mul(fm));cav.addAssign(m.z.mul(.62).add(n.z.mul(.38)).sub(.55).mul(fm).mul(.5));}
+      else{det.addAssign(m.xy.mul(.75).mul(fm));cav.addAssign(m.z.sub(.55).mul(fm).mul(.4));}
+      clump.assign(mix(.5,m.w,ss(.4,.1,fp).mul(abs(fm))));
       // close by, each lump's shadow on the snow behind it: look toward the sun over the lumps, 8 and 22 cm away. Their heights differ by .0462 m at
       // most (the bake below), so where the sun stands too high for that to reach, they aren't read
-      If(fp.lessThan(.15).and(fm.greaterThan(.05)).and(vis.greaterThan(.02)),()=>{const H=k=>texture(D[2],p.add(sxz.mul(k)).div(TT[2])).grad(dpx.div(TT[2]),dpy.div(TT[2])).z;
+      if(Q.lumpShade)If(fp.lessThan(.15).and(fm.greaterThan(.05)).and(vis.greaterThan(.02)),()=>{const H=k=>texture(D[2],p.add(sxz.mul(k)).div(TT[2])).grad(dpx.div(TT[2]),dpy.div(TT[2])).z;
         const dh=k=>H(k).sub(m.z).mul(.012*.62).mul(fm).sub(tanE.mul(k)),top=float(0).toVar();for(const k of[.08,.22])If(tanE.mul(k).lessThan(fm.mul(.029)),()=>{top.assign(max(top,dh(k)));});
         occ.assign(ss(0,.004,top).mul(ss(.15,.06,fp)).mul(.85));});});
     // the wind's ripples and sastrugi, in patches
-    If(fp.lessThan(.35).and(w1.greaterThan(0)).and(max(windy,K.wind.add(K.settled).add(K.crust)).greaterThan(.02)),()=>{const w=texture(D[1],toW(p).div(TT[1])).grad(toW(dpx).div(TT[1]),toW(dpy).div(TT[1])).toVar();
+    if(Q.ripples)If(fp.lessThan(.35).and(w1.greaterThan(0)).and(max(windy,K.wind.add(K.settled).add(K.crust)).greaterThan(.02)),()=>{const w=texture(D[1],toW(p).div(TT[1])).grad(toW(dpx).div(TT[1]),toW(dpy).div(TT[1])).toVar();
       det.addAssign(fromW(w.xy).mul(ss(.06,.02,fp).mul(max(kv(LOOK.rip),windy)).mul(soft)));det.addAssign(fromW(w.zw).mul(ss(.35,.12,fp).mul(max(kv(LOOK.sas),windy.mul(.8))).mul(S.snow.x.mul(.5).add(.5)).mul(soft)));});
     // soft swells and the old tracks other skiers left (on the runs, the day's own): in cells of 64 m with wavy edges, each turned so its tracks
     // run down the fall line at its middle and shifted so no two show the same piece; more of them near the runs, fewer under fresh snow
@@ -197,7 +200,7 @@ export default class Ground{
         const t=texture(D[3],tl(p.sub(o)).div(TT[3]).add(h)).grad(tl(dpx).div(TT[3]),tl(dpy).div(TT[3])).toVar(),now=select(h.x.lessThan(day.mul(.8)),float(2.2),float(1)),pr=ss(.15,.5,h.y.mul(.6).add(vc.z.mul(.6)).add(day.mul(.4))).mul(k).mul(now);
         swH.addAssign(t.x.mul(fs).mul(k));old.addAssign(wl(t.zw).mul(amp).mul(pr));oldD.addAssign(t.y.negate().mul(amp).mul(pr));
         // close by in sun, the shadow a track's wall throws across its floor: look 6 and 14 cm toward the sun
-        If(fp.lessThan(.05).and(vis.greaterThan(.02)).and(t.y.lessThan(-.004)),()=>{const sl=tl(sxz).div(TT[3]),H=s=>texture(D[3],tl(p.sub(o)).div(TT[3]).add(h).add(sl.mul(s))).grad(tl(dpx).div(TT[3]),tl(dpy).div(TT[3])).y;
+        if(Q.trackShade)If(fp.lessThan(.05).and(vis.greaterThan(.02)).and(t.y.lessThan(-.004)),()=>{const sl=tl(sxz).div(TT[3]),H=s=>texture(D[3],tl(p.sub(o)).div(TT[3]).add(h).add(sl.mul(s))).grad(tl(dpx).div(TT[3]),tl(dpy).div(TT[3])).y;
           const dh=s=>H(s).sub(t.y).mul(amp).mul(pr).sub(tanE.mul(s));tsh.assign(max(tsh,ss(0,.006,max(dh(.06),dh(.14))).mul(ss(.05,.025,fp))));});};
       smp(ci,wS);If(wS.lessThan(1),()=>{smp(nbc,wS.oneMinus());});});
     {const sx=dFdx(swH),sy=dFdy(swH),dd=dpx.x.mul(dpy.y).sub(dpx.y.mul(dpy.x)),dv=select(abs(dd).lessThan(1e-12),float(1e-12),dd);swl.assign(vec2(dpy.y.mul(sx).sub(dpx.y.mul(sy)),dpx.x.mul(sy).sub(dpy.x.mul(sx))).div(dv).mul(ss(.9,.3,fp)));}
@@ -216,29 +219,31 @@ export default class Ground{
     const nP=dot(NP,L.sunD);col.addAssign(alb.mul(L.sunC).mul(visD).mul(max(nP,0).sub(max(nlM,0)).mul(1.3).add(wr(nP).sub(wr(nlM)).mul(.4))).mul(w1));
     col.addAssign(alb.mul(L.shC).mul(dot(NP,dS).sub(dot(NM,dS))).mul(vis.mul(-.5).add(1)).mul(1.1).mul(w1));col.assign(max(col,vec3(0)));
     // light through thin ridges and the walls of tracks: where a small face turns from the sun the slope faces, it still glows; deep in a groove the light comes out bluer
-    col.addAssign(L.sunC.mul(vis).mul(alb).mul(vec3(.80,.93,1.06)).mul(max(nlM.sub(nl),0).add(ss(0,.25,tk.h.negate()).mul(max(nlM,0)).mul(.4))).mul(kv(LOOK.trans)).mul(w1).mul(.3));
+    if(Q.sheen)col.addAssign(L.sunC.mul(vis).mul(alb).mul(vec3(.80,.93,1.06)).mul(max(nlM.sub(nl),0).add(ss(0,.25,tk.h.negate()).mul(max(nlM,0)).mul(.4))).mul(kv(LOOK.trans)).mul(w1).mul(.3));
     col.mulAssign(mix(vec3(1),vec3(.86,.95,1.06),min(pit,.6).mul(vis.mul(-.6).add(1))));
-    const back=pow(max(dot(Vd,L.sunD),0),3).toVar(),crest=max(cav,0).add(max(tk.h,0).mul(40)).toVar();
-    col.addAssign(L.sunC.mul(vec3(1,.86,.66)).mul(vis).mul(back).mul(clamp(crest.mul(1.6),0,1)).mul(kv(LOOK.trans)).mul(.55).mul(w1));
+    if(Q.sheen){const back=pow(max(dot(Vd,L.sunD),0),3).toVar(),crest=max(cav,0).add(max(tk.h,0).mul(40)).toVar();
+      col.addAssign(L.sunC.mul(vis).mul(vec3(1,.86,.66)).mul(back).mul(clamp(crest.mul(1.6),0,1)).mul(kv(LOOK.trans)).mul(.55).mul(w1));}
     const N0=normalize(vec3(g.x.negate(),1,g.y.negate())).toVar();
     // flat light: the sun hidden behind the cloud still lights one side of every bump a little more, so the slope ahead reads
     const dF=normalize(L.sunD.add(vec3(0,.6,0))).toVar();col.addAssign(alb.mul(L.shC).mul(L.over).mul(dot(N,dF).sub(dot(N0,dF)).mul(1.6).add(dot(N0,dF).mul(.34)).sub(.12)).mul(w1));
     col.mulAssign(float(1).sub(L.over.mul(N.y.oneMinus().mul(1.5).add(min(pit,.5).mul(.4))).mul(w1)));
     // snow glows a little where light and shade meet (on the big shapes only), brightens toward the sun, most at a glancing look, and sheens at the horizon
-    col.addAssign(L.sunC.mul(vec3(.08,.03,.025)).mul(exp(abs(dot(N0,L.sunD)).mul(-7)).mul(vis)));
-    const fwd=max(dot(Vd,L.sunD),0).toVar(),graze=float(1).sub(max(dot(NM,Vd.negate()),0));
-    col.addAssign(L.sunC.mul(vis).mul(pow(fwd,5).mul(.08).add(pow(fwd,24).mul(.06))).mul(graze.mul(.6).add(.4)));
-    col.addAssign(mix(L.hor,L.zen,.35).mul(pow(max(dot(NM,Vd.negate()),0).oneMinus(),4)).mul(.05));    // crust, slush and ice: a sheen of the sky, and the sun's glare on ice
+    if(Q.sheen){col.addAssign(L.sunC.mul(vec3(.08,.03,.025)).mul(exp(abs(dot(N0,L.sunD)).mul(-7)).mul(vis)));
+      const fwd=max(dot(Vd,L.sunD),0).toVar(),graze=float(1).sub(max(dot(NM,Vd.negate()),0));
+      col.addAssign(L.sunC.mul(vis).mul(pow(fwd,5).mul(.08).add(pow(fwd,24).mul(.06))).mul(graze.mul(.6).add(.4)));
+      col.addAssign(mix(L.hor,L.zen,.35).mul(pow(max(dot(NM,Vd.negate()),0).oneMinus(),4)).mul(.05));}    // crust, slush and ice: a sheen of the sky, and the sun's glare on ice
     const gl=kv(LOOK.gloss).mul(w1).toVar();
-    If(gl.greaterThan(.01),()=>{const ro=kv(LOOK.rough),R=reflect(Vd,N),env=L.painted(normalize(vec3(R.x,max(R.y,.03),R.z))),cv=max(dot(N,Vd.negate()),1e-3),fr=pow(float(1).sub(cv),5).mul(.98).add(.02);
+    if(Q.gloss)If(gl.greaterThan(.01),()=>{const ro=kv(LOOK.rough),R=reflect(Vd,N),env=L.painted(normalize(vec3(R.x,max(R.y,.03),R.z))),cv=max(dot(N,Vd.negate()),1e-3),fr=pow(float(1).sub(cv),5).mul(.98).add(.02);
       const Hh=normalize(L.sunD.sub(Vd)),nh=max(dot(N,Hh),0),a2=ro.mul(ro).mul(ro).mul(ro),dd=nh.mul(nh).mul(a2.sub(1)).add(1),Dg=min(a2.div(dd.mul(dd).mul(3.14159)),300);
       col.addAssign(env.mul(fr).mul(gl).mul(.8).add(L.sunC.mul(vis).mul(Dg).mul(fr.add(.04)).mul(gl).mul(.05)));});
     // rock where the snow can't hold (rock.js)
     const rkk=float(0).toVar();If(sf.x.greaterThan(.05).or(w1.lessThan(1)),()=>{const rk=rockLook(stage,{p,y:alt,N:NM,dist,vis,ao});rkk.assign(rk.k.mul(mix(ss(.32,.62,steep),1,w1.oneMinus())));col.assign(mix(col,rk.col,rkk));});
     // forest too far to draw tree by tree
     const fw=mix(vr.z.mul(ss(S.treeline.add(120),S.treeline.sub(260),alt.add(nb.y.sub(.5).mul(300)))),sf.y.mul(ss(S.treeFar.mul(.22),S.treeFar.mul(.9),dist)),w1).toVar();
-    If(fw.greaterThan(.01),()=>{const mt=S.noise.sample(p.div(95)).grad(dpx.div(95),dpy.div(95)).y.mul(.6).add(nz.x.mul(.4)).toVar(),q=vec2(p.x.add(p.y.mul(.3)),p.y.mul(1.1).sub(alt.mul(.7))),q2=vec2(p.y,p.x.add(alt));
-      const st=S.noise.sample(q.div(31)).grad(dpx.div(31),dpy.div(31)).y.mul(.55).add(S.noise.sample(q2.div(11)).grad(dpx.div(11),dpy.div(11)).x.mul(.45)).toVar();
+    If(fw.greaterThan(.01),()=>{const q=vec2(p.x.add(p.y.mul(.3)),p.y.mul(1.1).sub(alt.mul(.7))),q2=vec2(p.y,p.x.add(alt)),n31=()=>S.noise.sample(q.div(31)).grad(dpx.div(31),dpy.div(31));
+      // one read of noise for the stands and the streaks, or three
+      const one=Q.woods<2?n31().toVar():null,mt=(one?one.x:S.noise.sample(p.div(95)).grad(dpx.div(95),dpy.div(95)).y).mul(.6).add(nz.x.mul(.4)).toVar();
+      const st=(one?one.y:n31().y.mul(.55).add(S.noise.sample(q2.div(11)).grad(dpx.div(11),dpy.div(11)).x.mul(.45))).toVar();
       const fc=mix(vec3(.022,.060,.074),alb.mul(vec3(.74,.83,.94)),clamp(S.snow.z.mul(.34).mul(ss(.35,.72,mt)).add(.16).add(st.sub(.5).mul(.9)),.03,.8));
       col.assign(mix(col,L.lit(fc,nlM.mul(.7).add(.18),.4,vis.mul(mt.mul(.3).add(.72)),.70,.35),ss(.18,.62,fw.add(mt.sub(.5).mul(.35)).add(st.sub(.5).mul(.55))).mul(.92)));});
     // at the map's edge: far.js's own look, so the two meet in colour exactly
@@ -250,7 +255,7 @@ export default class Ground{
       col.assign(mix(col,mix(vec3(1.62,1.10,.62),vec3(.42,.72,1.12),vis).mul(lm.mul(1.12).add(.03)),clamp(a.mul(G.guide.x),0,1).mul(.55)));});
     const out=min(col,vec3(6)).mul(ha.sub(hb.x)).add(hb).toVar();
     // single crystals catching the sun: fixed to the snow and sized to the pixel, faded out before they could shimmer
-    If(L.glint.greaterThan(0).and(dist.lessThan(48)).and(w1.greaterThan(0)).and(rkk.lessThan(.9)),()=>{
+    if(Q.sparkle)If(L.glint.greaterThan(0).and(dist.lessThan(48)).and(w1.greaterThan(0)).and(rkk.lessThan(.9)),()=>{
       const s=G.sparkle(p,fp,N,Vd,kv(LOOK.spark).mul(float(1).sub(tk.loose.mul(.5))).mul(float(1).sub(speck)),kv(LOOK.big)).mul(ss(48,26,dist)).mul(rkk.oneMinus()).mul(L.glint);
       out.addAssign(L.sunC.mul(vis.mul(.92).add(.08)).mul(s).mul(2.6).mul(ha.sub(hb.x)));});
     return vec4(out,1);})();}
@@ -267,7 +272,7 @@ export default class Ground{
       const on=select(h.x.lessThan(.42).and(d.lessThan(1.35)),float(1),float(0)),D=j.x.mul(.02).add(.008),e=exp(d.sub(1).mul(d.sub(1)).mul(-14)),sl=d.mul(2).mul(D).sub(e.mul(d.sub(1)).mul(28).mul(D).mul(.3)).div(r);
       o.addAssign(vec3(v.div(max(length(v),1e-4)).mul(select(d.lessThan(1),sl,e.mul(d.sub(1)).mul(-8.4).mul(D).div(r))),max(float(1).sub(d.mul(d)),0).mul(D).mul(8)).mul(on));}
     return o;}
-  quality(q){this.K.value=q.detail;}
+  quality(q){this.K.value=q.detail;if(q.patch!==this.patch){this.patch=q.patch;this.geo.dispose();this.mesh.geometry=this.geo=patchMesh(this.cap,q.patch);}}
   frame(f){const P=this.S.patches,a=this.geo.attributes.aInst,A=a.array,src=P.near,n=Math.min(P.nn,this.cap),cnt=this.cnt.fill(0),bk=this.bk;
     // the squares, smallest (nearest) first, so the near ground hides what lies behind it before that is painted
     for(let i=0;i<n;i++){const b=Math.max(0,Math.min(39,Math.round(Math.log2(src[i*4+2]))+6));bk[i]=b;cnt[b]++;}

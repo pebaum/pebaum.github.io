@@ -70,10 +70,11 @@ export class Shared{
     this.patches=new Patches(this);this.quad=new THREE.QuadMesh();this.slopes();}
   // where a corner of a square of ground lies: today's terrain, with the odd corners sliding onto the even ones as a square nears its next size up,
   // so squares of two sizes meet without a crack. K is the quality's detail. Ground and far mountains both use this, so they meet on the same corners
-  patchPosition(K){const S=this;return Fn(()=>{const I=attribute('aInst','vec4'),g=positionGeometry.xy,s=I.z.div(32),p0=I.xy.add(g.mul(I.z)).toVar(),c=cameraPosition;
+  // patch: the QUALITY field saying how many quads a square has along a side (read as the shader is built)
+  patchPosition(K,patch='patch'){const S=this;return Fn(()=>{const n=S.stage.q[patch],I=attribute('aInst','vec4'),g=positionGeometry.xy,s=I.z.div(n),p0=I.xy.add(g.mul(I.z)).toVar(),c=cameraPosition;
     const hm=mix(S.bilFar(p0,S.mapF),S.bilMid(p0,S.mapM),rim(p0,S.mapM,2500)),dx=p0.sub(c.xz),d0=length(vec3(dx.x,hm.sub(c.y),dx.y)),W=S.warp,A=S.areaU,o=texture(S.tOut,muv(p0,S.map)).level(0).r;
     const d=d0.mul(ss(W.y,W.z,d0).mul(W.x).add(1)).add(max(o.sub(A.y),0).mul(A.x));
-    const m=clamp(d.div(I.z.mul(K)).sub(1.25).div(.55),0,1).toVar(),p=p0.sub(fract(g.mul(16)).mul(2).mul(s).mul(m)).toVar(),h=S.height(p,s.mul(m.add(1))),r=p.sub(c.xz);
+    const m=clamp(d.div(I.z.mul(K)).sub(1.25).div(.55),0,1).toVar(),p=p0.sub(fract(g.mul(n/2)).mul(2).mul(s).mul(m)).toVar(),h=S.height(p,s.mul(m.add(1))),r=p.sub(c.xz);
     return vec3(p.x,h.sub(dot(r,r).mul(6.8e-8)),p.y);})();}
   // the slope of each map, worked out on the graphics chip from its heights
   slopes(){const m=this.stage.place.maps,mk=(tex,size,cell)=>{const mat=new THREE.NodeMaterial();mat.name='slopes';mat.fragmentNode=Fn(()=>{const q=ivec2(floor(uv().mul(size))).toVar(),e=ivec2(size-1);
@@ -93,18 +94,19 @@ export class Shared{
   era(place){const s=place.maps.surface;if(this.tSurf.image.data!==s.data){this.tSurf.image.data=s.data;this.tSurf.needsUpdate=true;}this.heights();}
   frame(f){const E=f.E,G=this.stage.place.ground,P=this.stage.place.place;this.T.value=E.t;this.drift.value.set(E.drift,E.drift*.35);
     this.warp.value.set(this.W.a,this.W.d0,this.W.d1);this.areaU.value.set(this.A.c,this.A.keep);
-    this.snow.value.set(G.amp,G.snow,Math.min(1,.28+.62*G.snow+E.snow*.12),G.powder);this.treeline.value=P.treeline??1600;this.treeFar.value=f.q.treeFar;
+    this.snow.value.set(G.amp,G.snow,Math.min(1,.28+.62*G.snow+E.snow*.12),G.powder);this.treeline.value=P.treeline??1600;this.treeFar.value=f.q.trees.far;
     const K=f.s&&f.s.snow;if(K&&(K!==this.snowK||K.version!==this.snowV)){this.snowK=K;this.snowV=K.version;fill(this.tSnow,K.map,K.n,K.n);this.mapS.value.set(K.n,K.cell,0,0);}
     this.patches.select(f.cam.p,f.planes,f.q.detail,f.q.least);}
   dispose(){for(const t of[this.tH,this.tFlat,this.tBuilt,this.tMid,this.tFar,this.tSurf,this.tWood,this.tPil,this.tNoise,this.tSnow,this.tOut])t.dispose();for(const t of[this.nH,this.nMid,this.nFar])t.dispose();}
 }
 
 // one square of ground, 32 by 32 cells, drawn once for every square chosen. aInst holds each one's corner and size
-export function patchMesh(cap){const n=32,pos=new Float32Array((n+1)**2*3),nor=new Float32Array((n+1)**2*3),idx=new Uint16Array(n*n*6);let k=0;
+export function patchMesh(cap,n=32){const pos=new Float32Array((n+1)**2*3),nor=new Float32Array((n+1)**2*3),idx=new Uint16Array(n*n*6);let k=0;
   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){pos[k]=i/n;pos[k+1]=j/n;nor[k+1]=1;k+=3;}
   k=0;for(let j=0;j<n;j++)for(let i=0;i<n;i++){const a=j*(n+1)+i;if((i+j)&1)idx.set([a,a+n+1,a+1,a+1,a+n+1,a+n+2],k);else idx.set([a,a+n+1,a+n+2,a,a+n+2,a+1],k);k+=6;}
   const g=new THREE.InstancedBufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('normal',new THREE.BufferAttribute(nor,3));g.setIndex(new THREE.BufferAttribute(idx,1));
-  const a=new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4);a.setUsage(THREE.DynamicDrawUsage);g.setAttribute('aInst',a);g.instanceCount=0;g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e9);return g;}
+  // StreamDrawUsage: three.js sends a DynamicDrawUsage buffer whole at every draw. These are sent only when marked, and only the part in use
+  const a=new THREE.InstancedBufferAttribute(new Float32Array(cap*4),4);a.setUsage(THREE.StreamDrawUsage);g.setAttribute('aInst',a);g.instanceCount=0;g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e9);return g;}
 
 // Which squares of ground to draw: small ones near the eye, large ones far away (today's tiles.js).
 // Squares inside the 6 km map go to ground.js and the rest to far.js. A square that would lie across the map's edge is always split,

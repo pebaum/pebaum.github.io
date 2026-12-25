@@ -74,6 +74,7 @@ export class Atmosphere{
   // the tables again when the air or the sun has changed; the sky table every frame it is asked
   update(R,{mie,albedo,sun,eyeY}){this.sunDir.value.copy(sun);this.eyeH.value=Math.max(.05,eyeY/1000);const k=`${mie.toFixed(2)} ${albedo.toFixed(2)}`;
     if(k!==this.key){this.key=k;this.mie.value=mie;this.albedo.value=albedo;this.S.run(this.mT,this.tT);this.S.run(this.mM,this.tM);}
-    this.S.run(this.mS,this.tS);}
+    // the sky as it is seen is made again only when the sun or the eye's height has moved enough to show
+    const s=this.seen;if(!s||k!==s.k||sun.dot(s.sun)<.9999996||Math.abs(eyeY-s.y)>8){this.seen={k,sun:sun.clone(),y:eyeY};this.S.run(this.mS,this.tS);}}
   dispose(){for(const t of[this.tT,this.tM,this.tS])t.dispose();for(const m of[this.mT,this.mM,this.mS])m.dispose();}
 }

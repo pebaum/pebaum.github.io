@@ -22,6 +22,13 @@ export function rockLook(stage,i){
   const c=dot(p,t2).toVar(),b=y.add(dot(p,vec2(.12,-.08))).add(nr(vec2(c,y).div(300)).sub(.5).mul(14)).toVar();
   const fb=max(fwidth(b),fwidth(c)).add(1e-4).toVar();                                 // metres a pixel covers here: what is smaller fades to its average
   const dBig=ss(3.5,.9,fb).toVar(),dLayer=ss(.8,.2,fb).toVar(),dFine=ss(.1,.025,fb).toVar();
+  // at a lower level (q.snow.crags): buttresses, gullies and snow only, without the layers, blocks, stains and ice
+  if(!stage.q.snow.crags){const gw=nr(vec2(c.div(140),b.div(160)).add(.21)),gully=ss(mix(.06,.2,gw),0,abs(fract(c.div(23).add(nr(vec2(b.div(90),c.div(400))).sub(.5).mul(1.4))).sub(.5)).sub(.32)).mul(dBig).toVar();
+    const big=vec2(nr(vec2(c,b).div(70)),nr(vec2(b,c).div(70).add(.4))).sub(.5).mul(dBig).toVar(),n=normalize(N.add(t3.mul(big.x.mul(.9))).add(up.mul(big.y.mul(.5)))).toVar(),mot=nr(vec2(c.div(30),b.div(22)));
+    const snow=clamp(max(gully,ss(mix(.78,.5,sn),mix(.95,.72,sn),n.y.add(mot.sub(.5).mul(.2)))),0,1).toVar(),lit=L.lit(mix(mix(vec3(.075,.074,.078),vec3(.25,.24,.225),mot),vec3(.9,.915,.94),snow),dot(n,L.sunD),n.y,vis,ao,mix(.05,.3,snow));
+    const rocky=sf.r.mul(sn.mul(-.45).add(1.25)).add(texture(T,p.div(210)).g.sub(.5).mul(.45)).add(nr(vec2(c.div(60),b.div(40))).sub(.5).mul(.4)).sub(gully.mul(.3)),ew=max(fwidth(rocky).mul(.7),.015);
+    const k=max(ss(float(.57).sub(ew),float(.57).add(ew),rocky).mul(ss(.06,.1,sf.r)).mul(w1),w1.oneMinus().mul(ss(1.05,1.7,hz.div(max(N.y,.05)))).mul(.75));
+    return {col:mix(lit,L.lit(vec3(.34,.40,.50),dot(N,L.sunD),N.y,vis,ao.mul(.9),.05),w1.oneMinus().mul(.72)),k};}
   // layers about 4 m thick: a riser, a lip, a ledge, and the dark recess at the back of the ledge
   const q=b.div(4.1).add(nr(vec2(b.div(60),.37)).sub(.5).mul(1.6)).toVar(),layer=floor(q).toVar(),f=fract(q).toVar(),lh=h21(vec2(layer,3.7)).toVar();
   const edge=mix(.5,.66,h21(vec2(layer,9.2))).toVar(),run=ss(.34,.58,nr(vec2(c.div(22),layer.mul(.173)))).toVar();

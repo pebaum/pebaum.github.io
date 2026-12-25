@@ -4,6 +4,7 @@ export const QUALITY={
   light:{scale:.75,msaa:2,K:3.4,min:8,near:26,mid:170,far:1000,fill:480,shadow:1024,flakes:1500,treeFar:1000},
   medium:{scale:1,msaa:4,K:4.2,min:4,near:34,mid:260,far:1700,fill:700,shadow:1536,flakes:3200,treeFar:1700},
   high:{scale:1,msaa:4,K:5,min:4,near:50,mid:380,far:2300,fill:900,shadow:2048,flakes:5200,treeFar:2300}};
+QUALITY.basic=QUALITY.light;   // the new picture (draw/stage.js) has a level below Light; here Basic draws as Light
 const NORMAL_FS=`in vec2 vUV;out vec4 o;uniform sampler2D uSrc;uniform float uCell;void main(){ivec2 q=ivec2(gl_FragCoord.xy),m=textureSize(uSrc,0)-1;
   #define H(x,y) texelFetch(uSrc,clamp(q+ivec2(x,y),ivec2(0),m),0).r
   float a=H(1,0)-H(-1,0),b=H(0,1)-H(0,-1),c=H(1,1)-H(-1,1)+H(1,-1)-H(-1,-1),d=H(1,1)-H(1,-1)+H(-1,1)-H(-1,-1);o=vec4((a*2.+c)/(8.*uCell),(b*2.+d)/(8.*uCell),0.,1.);}`;

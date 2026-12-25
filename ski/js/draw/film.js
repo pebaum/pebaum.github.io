@@ -4,7 +4,7 @@
 // frames a second (18 for the film, 30 for the tape), while the skiing and the view stay at full speed. In every other look nothing changes
 // from frame to frame but the grain. Everything that moves comes from game time and a fixed hash, so a test can repeat a moment exactly.
 import * as THREE from 'three/webgpu';
-import {Fn,If,uniform,uniformArray,vec2,vec3,vec4,float,texture,texture3D,uv,screenCoordinate,screenSize,mix,clamp,dot,length,exp,pow,max,min,abs,floor,fract,sin,cos,smoothstep,step,select,log2} from 'three/tsl';
+import {Fn,If,uniform,uniformArray,vec2,vec3,vec4,float,texture,texture3D,textureSize,uv,screenCoordinate,screenSize,mix,clamp,dot,length,exp,pow,max,min,abs,floor,fract,sin,cos,smoothstep,step,select,log2} from 'three/tsl';
 import {bloom} from 'three/addons/tsl/display/BloomNode.js';
 import {FILMS,LUT,table} from '../film.js';
 
@@ -24,9 +24,10 @@ export default class Film{
     this.tables={};for(const F of FILMS){const n=LUT.n,t=new THREE.Data3DTexture(table(F,n,half),n,n,n);t.format=THREE.RGBAFormat;t.type=THREE.HalfFloatType;t.minFilter=t.magFilter=THREE.LinearFilter;
       t.wrapS=t.wrapT=t.wrapR=THREE.ClampToEdgeWrapping;t.unpackAlignment=1;t.generateMipmaps=false;t.name='film table '+F.id;t.needsUpdate=true;this.tables[F.id]=t;}
     this.lut=texture3D(this.tables[FILMS[0].id]);
-    const src=stage.scenePass.getTextureNode('output');this.glow=bloom(src,1,.55,.85);this.glow.smoothWidth.value=.9;
-    stage.pipeline.outputNode=this.grade(src,this.glow.getTextureNode());}
-  grade(src,glow){const F=this,S=this.stage.shared;return Fn(()=>{
+    this.src=stage.scenePass.getTextureNode('output');this.glow=bloom(this.src,1,.55,.85);this.glow.smoothWidth.value=.9;this.quality(stage.q);}
+  // the pass is built again for a level: with or without the glow (q.glow, the size of its passes), and sharpening a picture drawn smaller
+  quality(q){if(q.glow)this.glow.setResolutionScale(q.glow);this.stage.pipeline.outputNode=this.grade(this.src,q.glow?this.glow.getTextureNode():null,q.sharp);this.stage.pipeline.needsUpdate=true;}
+  grade(src,glow,sharp){const F=this,S=this.stage.shared;return Fn(()=>{
     const res=screenSize,asp=res.x.div(res.y),u0=uv(),fc=screenCoordinate,H=res.y,px=float(1).div(1080);   // px: one pixel at 1080 lines, as a share of the height
     // where this pixel is in the gate, in heights from the middle, up being up (uv() runs down the screen in three's full-screen pass)
     const yu=u0.y.oneMinus(),p=vec2(u0.x.sub(.5).mul(asp),yu.sub(.5)).toVar(),u=u0.toVar();
@@ -44,10 +45,15 @@ export default class Film{
       const Ys=Y0.mul(.3).add(Yt(-3).add(Yt(3)).mul(.18)).add(Yt(-6).add(Yt(6)).mul(.08)).add(Yv.mul(.09)),Yw=Yt(-9).add(Yt(9)).mul(.5),Y=Ys.add(Ys.sub(Yw).mul(.5));
       const ct=(k,w)=>{const g=at(k);return g.sub(dot(g,Yk)).mul(w);},ch=b.sub(Y0).mul(.15).add(ct(-6,.15)).add(ct(6,.25)).add(ct(16,.25)).add(ct(28,.2));
       c.assign(max(ch.mul(F.tp.x).add(Y),vec3(0)).pow(2));}).Else(()=>{
-      c.assign(src.sample(u).rgb);If(F.lens.x.greaterThan(0),()=>{const s=vec2(d.div(asp),d).mul(.7),a=src.sample(u.add(s)).rgb,b=src.sample(u.sub(s)).rgb,e=src.sample(u.add(vec2(s.x,s.y.negate()))).rgb,g=src.sample(u.sub(vec2(s.x,s.y.negate()))).rgb;
+      c.assign(src.sample(u).rgb);
+      // drawn smaller than the window: sharpened against the scene's four neighbouring pixels, never past them, so nothing rings or crawls
+      if(sharp){const t=vec2(1).div(vec2(textureSize(src,0))),n=[vec2(t.x,0),vec2(t.x.negate(),0),vec2(0,t.y),vec2(0,t.y.negate())].map(o=>src.sample(u.add(o)).rgb.toVar());
+        const lo=min(min(n[0],n[1]),min(n[2],n[3])),hi=max(max(n[0],n[1]),max(n[2],n[3]));
+        c.assign(clamp(c.add(c.mul(4).sub(n[0]).sub(n[1]).sub(n[2]).sub(n[3]).mul(sharp*.25)),min(lo,c),max(hi,c)));}
+      If(F.lens.x.greaterThan(0),()=>{const s=vec2(d.div(asp),d).mul(.7),a=src.sample(u.add(s)).rgb,b=src.sample(u.sub(s)).rgb,e=src.sample(u.add(vec2(s.x,s.y.negate()))).rgb,g=src.sample(u.sub(vec2(s.x,s.y.negate()))).rgb;
         c.assign(mix(c,a.add(b).add(e).add(g).mul(.25),clamp(F.lens.x,0,1)));});});
     // glow from bright things, and the red fringe light scattered back inside the film makes around bright edges
-    const gw=glow.sample(u).rgb;c.addAssign(gw.mul(F.gl.x).mul(.085));c.addAssign(gw.mul(F.haloC).mul(F.gl.y).mul(.16));
+    if(glow){const gw=glow.sample(u).rgb;c.addAssign(gw.mul(F.gl.x).mul(.085));c.addAssign(gw.mul(F.haloC).mul(F.gl.y).mul(.16));}
     // exposure (it breathes a little in the old formats), then the look's whole way of seeing: one read of its colour table
     c.mulAssign(F.ex);const lo=float(LUT.lo),span=float(LUT.hi-LUT.lo),n=float(LUT.n);
     const t=clamp(log2(c.add(Math.pow(2,LUT.lo))).sub(lo).div(span),0,1),o=F.lut.sample(t.mul(n.sub(1).div(n)).add(float(.5).div(n))).rgb.toVar();

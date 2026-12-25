@@ -37,14 +37,14 @@ export function distantLook(stage,i){const S=stage.shared,L=stage.light,{p,alt,g
 export default class Far{
   static id='far';
   constructor(stage){this.stage=stage;this.K=uniform(stage.q.detail);
-    const m=this.mat=new THREE.MeshBasicNodeMaterial();m.name='far mountains';m.positionNode=stage.shared.patchPosition(this.K);m.colorNode=this.paint();
-    const mesh=this.mesh=new THREE.Mesh(this.geo=patchMesh(stage.shared.patches.cap),m);mesh.frustumCulled=false;mesh.name='far mountains';stage.add(this,mesh);}
+    const m=this.mat=new THREE.MeshBasicNodeMaterial();m.name='far mountains';m.positionNode=stage.shared.patchPosition(this.K,'farPatch');m.colorNode=this.paint();
+    this.patch=stage.q.farPatch;const mesh=this.mesh=new THREE.Mesh(this.geo=patchMesh(stage.shared.patches.cap,this.patch),m);mesh.frustumCulled=false;mesh.name='far mountains';stage.add(this,mesh);}   // after the ground, which hides much of it
   paint(){const S=this.stage.shared,L=this.stage.light;return Fn(()=>{
     const p=positionWorld.xz.toVar(),rel=positionWorld.sub(cameraPosition).toVar(),dist=length(rel).toVar(),r=p.sub(cameraPosition.xz),alt=positionWorld.y.add(dot(r,r).mul(6.8e-8)).toVar();
     const g=mix(S.farN.sample(muv(p,S.mapF)).rg,S.midN.sample(muv(p,S.mapM)).rg,rim(p,S.mapM,2500)).toVar();
     const col=distantLook(this.stage,{p,alt,g,dist,rel,vis:L.farReach(p)});
     return vec4(L.air(col,rel,dist).min(vec3(6)),1);})();}
-  quality(q){this.K.value=q.detail;}
+  quality(q){this.K.value=q.detail;if(q.farPatch!==this.patch){this.patch=q.farPatch;this.geo.dispose();this.mesh.geometry=this.geo=patchMesh(this.stage.shared.patches.cap,q.farPatch);}}
   frame(){const P=this.stage.shared.patches,a=this.geo.attributes.aInst;a.array.set(P.far.subarray(0,P.nf*4));a.clearUpdateRanges();a.addUpdateRange(0,Math.max(4,P.nf*4));a.needsUpdate=true;this.geo.instanceCount=P.nf;}
   dispose(){this.geo.dispose();this.mat.dispose();}
 }

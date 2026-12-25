@@ -11,6 +11,8 @@ const norm=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return[a[0]/l,a[1]/l,a[2]/l
 export const PAINT={steel:[.085,.095,.09,.30],galv:[.30,.31,.30,.45],rust:[.11,.05,.025,.15],wood:[.15,.10,.065,.08],wood2:[.21,.15,.10,.08],concrete:[.36,.35,.33,.05],tin:[.12,.11,.10,.35],
   rubber:[.02,.02,.02,.20],glass:[.04,.05,.06,.90],window:[.03,.035,.04,.85],lamp:[.40,.40,.38,.60],door:[.20,.07,.05,.15],
   boards:[.20,.175,.15,.05],batten:[.16,.14,.12,.05],green:[.045,.10,.055,.28],trim:[.42,.40,.36,.12],hub:[.16,.035,.02,.35],snow:[.945,.955,.965,.05],pane:[.03,.035,.04,.1],gap:[.03,.026,.022,.02],white:[.66,.66,.62,.18],grease:[.012,.011,.009,.92],chip:[.30,.27,.22,.05],red:[.40,.05,.035,.2],oxide:[.17,.055,.035,.22],bamboo:[.42,.33,.17,.15],ropeLine:[.06,.055,.05,.1]};
+// how round round things are made: 1 whole, less with fewer sides, for the lower picture levels (draw/lifts.js, draw/buildings.js set it while they build)
+export const SHAPES={round:1};
 export class Mesh{
   // tag: a number carried by each point from now on, for a drawing part to tell parts apart (on a chair, 1 the paint, 2 the frame)
   constructor(name){this.name=name;this.p=[];this.n=[];this.c=[];this.t=[];this.i=[];this.k=[];this.tag=0;}
@@ -20,13 +22,13 @@ export class Mesh{
   box(c,h,col,A=[[1,0,0],[0,1,0],[0,0,1]]){for(let f=0;f<3;f++)for(const s of[1,-1]){const n=mul(A[f],s),u=A[(f+1)%3],w=A[(f+2)%3],hu=h[(f+1)%3],hw=h[(f+2)%3],k=this.count;
       for(const[a,b]of[[-1,-1],[1,-1],[1,1],[-1,1]])this.v(add(add(add(c,n,h[f]),u,a*hu),w,b*hw),n,col,[a*hu,b*hw]);s>0?this.i.push(k,k+1,k+2,k,k+2,k+3):this.i.push(k,k+2,k+1,k,k+3,k+2);}return this;}
   // a round tube from a to b, radius r0 at a and r1 at b, with n sides, its ends closed
-  tube(a,b,r0,r1,col,n=10,cap=true){const d=norm(sub(b,a)),L=Math.hypot(...sub(b,a)),e1=norm(cross(d,Math.abs(d[1])<.9?[0,1,0]:[1,0,0])),e2=cross(d,e1),k=this.count,sl=(r0-r1)/(L||1);
+  tube(a,b,r0,r1,col,n=10,cap=true){if(n>6)n=Math.max(6,Math.round(n*SHAPES.round));const d=norm(sub(b,a)),L=Math.hypot(...sub(b,a)),e1=norm(cross(d,Math.abs(d[1])<.9?[0,1,0]:[1,0,0])),e2=cross(d,e1),k=this.count,sl=(r0-r1)/(L||1);
     for(const[q,r,y]of[[a,r0,0],[b,r1,L]])for(let j=0;j<=n;j++){const t=j/n*Math.PI*2,o=add(mul(e1,Math.cos(t)),e2,Math.sin(t));this.v(add(q,o,r),norm(add(o,d,sl)),col,[j/n*Math.PI*2*Math.max(r0,r1),y]);}
     for(let j=0;j<n;j++)this.i.push(k+j,k+j+1,k+n+2+j,k+j,k+n+2+j,k+n+1+j);
     if(cap)for(const[q,r,s]of[[a,r0,-1],[b,r1,1]]){if(r<=0)continue;const c=this.v(q,mul(d,s),col,[0,0]),m=this.count;for(let j=0;j<=n;j++){const t=j/n*Math.PI*2,o=add(mul(e1,Math.cos(t)),e2,Math.sin(t));this.v(add(q,o,r),mul(d,s),col,[Math.cos(t)*r,Math.sin(t)*r]);}
       for(let j=0;j<n;j++)s>0?this.i.push(c,m+j,m+j+1):this.i.push(c,m+j+1,m+j);}return this;}
   // a ring round an axis: the rim of a wheel. R from the axis to the middle of the rim, r the rim's own radius
-  ring(c,ax,R,r,col,n=28,m=6){const d=norm(ax),e1=norm(cross(d,Math.abs(d[1])<.9?[0,1,0]:[1,0,0])),e2=cross(d,e1),k=this.count;
+  ring(c,ax,R,r,col,n=28,m=6){n=Math.max(12,Math.round(n*SHAPES.round));m=Math.max(4,Math.round(m*SHAPES.round));const d=norm(ax),e1=norm(cross(d,Math.abs(d[1])<.9?[0,1,0]:[1,0,0])),e2=cross(d,e1),k=this.count;
     for(let i=0;i<=n;i++){const a=i/n*Math.PI*2,o=add(mul(e1,Math.cos(a)),e2,Math.sin(a));for(let j=0;j<=m;j++){const b=j/m*Math.PI*2,q=add(mul(o,Math.cos(b)),d,Math.sin(b));this.v(add(add(c,o,R),q,r),q,col,[a*R,b*r]);}}
     for(let i=0;i<n;i++)for(let j=0;j<m;j++){const a=k+i*(m+1)+j,b=a+m+1;this.i.push(a,b,b+1,a,b+1,a+1);}return this;}
   // a pitched roof over a w by d box whose walls end at height y, ridge along z, with eaves and a thin cover of tin or shakes. c gives x and z only

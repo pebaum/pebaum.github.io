@@ -11,6 +11,7 @@ function geometry(d,name,mirrored){let pos=d.pos,nor=d.nor,idx=d.idx;
   g.setAttribute('aCol',new THREE.BufferAttribute(d.col,4));if(d.uv)g.setAttribute('uv',new THREE.BufferAttribute(d.uv,2));g.setIndex(new THREE.BufferAttribute(idx,1));g.computeBoundingSphere();return g;}
 const det=m=>m[0]*(m[5]*m[10]-m[6]*m[9])-m[4]*(m[1]*m[10]-m[2]*m[9])+m[8]*(m[1]*m[6]-m[2]*m[5]);
 const STANDING=['ski','ski','boot','boot','pelvis','thigh','shin','thigh','shin','torso','head','upper','fore','mitt','pole','upper','fore','mitt','pole'];
+const CAST=40;   // the most parts in the body's one shadow mesh
 
 // what clothes are made of, worked out on the surface; shared with the people on the mountain (js/draw/crowd.js)
 export function fabric(S,N0,gl0,cl0){{const U=uv(),L=positionGeometry,kd=floor(U.x.add(.0005)),a=fract(U.x.add(.0005)).toVar(),v=U.y.toVar(),is=k=>step(abs(kd.sub(k)),.5),at=k=>step(abs(v.sub(k)),.5);
@@ -53,16 +54,29 @@ export default class Body extends Skeleton{
     this.style=stage.place.era?.id||null;this.m=shapes(this.style);this.geo={};this.dust=uniform(0);this.bendY=uniform(new THREE.Vector2());this.dims();
     this.mat=this.material(null);this.bendU=[0,1].map(()=>uniformArray(new Array(9).fill(0),'float'));this.skiMat=this.bendU.map((b,i)=>this.material(b,'ski '+(i?'right':'left')));this.pool={};
     for(const k of STANDING)this.mesh(k,(this.pool[k]?.length)||0);
-    // the head still throws its shadow when you are looking out of it
-    this.headShadow=new THREE.Mesh(this.shape('head',false),this.mat);this.headShadow.name='head shadow';this.headShadow.matrixAutoUpdate=false;this.headShadow.visible=false;stage.add(this,this.headShadow,{shadow:'only'});}
+    this.shadowOne=this.shadowMesh(stage);}
+  // the parts' shadows as one mesh, drawn only into the sun's maps: each corner says which part's place it takes. The skis, which bend in their
+  // own shader, cast on their own. The head is in it even when you look out of it, so it keeps throwing its shadow
+  shadowMesh(stage){const M=this.places=uniformArray(Array.from({length:CAST},()=>new THREE.Matrix4()),'mat4'),m=new THREE.MeshBasicNodeMaterial();m.name='body shadow';
+    m.positionNode=Fn(()=>M.element(int(attribute('part','float'))).mul(vec4(positionGeometry,1)).xyz)();
+    const o=new THREE.Mesh(new THREE.BufferGeometry(),m);o.name='body shadow';o.matrixAutoUpdate=false;o.visible=false;o.userData.proxy=true;stage.add(this,o,{shadow:'only'});this.castKey='';return o;}
+  cast(list){const key=list.map(([g])=>g.id).join();
+    if(key!==this.castKey&&list.length){this.castKey=key;let nv=0,ni=0;for(const[g]of list){nv+=g.attributes.position.count;ni+=g.index.count;}
+      const P=new Float32Array(nv*3),A=new Float32Array(nv),I=new Uint32Array(ni);let v=0,i=0;
+      list.forEach(([g],j)=>{const p=g.attributes.position,x=g.index.array;P.set(p.array,v*3);A.fill(j,v,v+p.count);for(let k=0;k<x.length;k++)I[i+k]=v+x[k];v+=p.count;i+=x.length;});
+      const h=new THREE.BufferGeometry();h.name='body shadow';h.setAttribute('position',new THREE.BufferAttribute(P,3));h.setAttribute('part',new THREE.BufferAttribute(A,1));h.setIndex(new THREE.BufferAttribute(I,1));this.shadowOne.geometry.dispose();this.shadowOne.geometry=h;}
+    list.forEach(([,a],j)=>this.places.array[j].copy(a));this.shadowOne.visible=list.length>0;
+    // where it is, so that it is drawn only into a map it can reach: round the parts' places, and as far again as the longest part reaches
+    if(list.length){const s=this.shadowOne.geometry.boundingSphere??=new THREE.Sphere(),c=s.center.set(0,0,0);for(const[,a]of list){const e=a.elements;c.x+=e[12]/list.length;c.y+=e[13]/list.length;c.z+=e[14]/list.length;}
+      let r=0;for(const[,a]of list){const e=a.elements;r=Math.max(r,Math.hypot(e[12]-c.x,e[13]-c.y,e[14]-c.z));}s.radius=r+1.5;}}
   reset(){super.reset();if(this.dust)this.dust.value=0;}
   dims(){const k=skiOf(this.style);this.skiDim={tail:k.tail,tip:k.tip,w:k.w+k.side};this.bendY.value.set(-k.tail,k.tip);}
   // an era brings the clothes and gear of its time (js/shapes.js STYLES)
   era(place){const st=place.era?.id||null;if(st===this.style)return;this.style=st;this.m=shapes(st);this.dims();const old=this.geo;this.geo={};
-    for(const k in this.pool)for(const o of this.pool[k])o.geometry=this.shape(k,o.userData.mirrored);this.headShadow.geometry=this.shape('head',false);for(const k in old)old[k].dispose();}
+    for(const k in this.pool)for(const o of this.pool[k])o.geometry=this.shape(k,o.userData.mirrored);for(const k in old)old[k].dispose();}
   shape(k,mirrored){const key=k+(mirrored?'~':'');return this.geo[key]??=geometry(this.m[k],k,mirrored);}
   // the i-th mesh for parts called k, made when first needed
-  mesh(k,i){const l=this.pool[k]??=[];if(!l[i]){const o=new THREE.Mesh(this.shape(k,false),k==='ski'&&i<2?this.skiMat[i]:this.mat);o.name=k;o.matrixAutoUpdate=false;o.visible=false;o.userData.mirrored=false;this.stage.add(this,o,{shadow:true});l[i]=o;}return l[i];}
+  mesh(k,i){const l=this.pool[k]??=[];if(!l[i]){const o=new THREE.Mesh(this.shape(k,false),k==='ski'&&i<2?this.skiMat[i]:this.mat);o.name=k;o.matrixAutoUpdate=false;o.visible=false;o.userData.mirrored=false;o.renderOrder=-2;this.stage.add(this,o,{shadow:true});l[i]=o;}return l[i];}   // drawn before the ground behind it
   // what clothes are made of, as js/body.js CLOTH draws it in today's picture: ripstop, quilting stitches, a zip and sleeve seams on the jacket,
   // twill and folds on the trousers, grain and stitching on the leather, ribs, fleece and knit. Every kind is worked out and then the right one picked,
   // since WebGPU allows slopes and texture reads only where every pixel takes the same path. Bumps are made in view space, where numbers stay small
@@ -92,8 +106,11 @@ export default class Body extends Skeleton{
       if(o.userData.mirrored!==mir){o.geometry=this.shape(k,mir);o.userData.mirrored=mir;}o.matrix.fromArray(a);if(mir){const e=o.matrix.elements;e[0]=-e[0];e[1]=-e[1];e[2]=-e[2];}o.matrixWorld.copy(o.matrix);
       const dx=a[12]-cam[0],dy=a[13]-cam[1],dz=a[14]-cam[2],inside=dx*dx+dy*dy+dz*dz<.045;o.visible=this.show&&!(hide&&(!this.full||inside));if(hide&&!o.visible)head=o;}
     for(const k in this.pool)this.pool[k].forEach((o,i)=>{if(i>=(n[k]||0))o.visible=false;});
-    const hs=this.headShadow;hs.visible=!!head&&this.show;if(head){hs.matrix.copy(head.matrix);hs.matrixWorld.copy(head.matrix);}
+    // what throws the body's shadow: every part seen (the skis on their own, the rest as one, up to CAST), and the head when you look out of it
+    const cast=[];for(const k in this.pool)for(const o of this.pool[k]){const whole=o.material===this.mat&&o.visible&&cast.length<CAST;o.castShadow=!whole;if(whole)cast.push([o.geometry,o.matrix]);}
+    if(head&&this.show&&cast.length<CAST)cast.push([this.shape('head',false),head.matrix]);
+    this.cast(cast);
     // how each ski bends this frame
     for(let i=0;i<2;i++){const A=this.bendU[i].array,B=this.bend[i];for(let j=0;j<9;j++)A[j]=B[j];}}
-  dispose(){for(const k in this.geo)this.geo[k].dispose();this.mat.dispose();for(const m of this.skiMat)m.dispose();}
+  dispose(){for(const k in this.geo)this.geo[k].dispose();this.shadowOne.geometry.dispose();this.shadowOne.material.dispose();this.mat.dispose();for(const m of this.skiMat)m.dispose();}
 }
